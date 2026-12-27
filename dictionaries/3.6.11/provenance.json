@@ -1,0 +1,75 @@
+{
+  "checksums_url": "https://github.com/desktop/desktop/releases/download/release-3.6.11/GitHub.Desktop-3.6.11-checksums.txt",
+  "files": {
+    "main.js": {
+      "build_stats": {
+        "appliedNodes": 108,
+        "fallbackLiteralNodes": 2,
+        "matchedRules": 108,
+        "ruleLines": 130,
+        "skippedRules": 4,
+        "unmatchedRules": 22
+      },
+      "matched_rules": 108,
+      "original_sha256": "ebf14d7d844268f8be76dbb17deb6976caee8f3673c75cc62acf25693b59e6f2",
+      "original_size": 235544,
+      "translated_sha256": "470a2d5f67113f43e5b25bdb76223144124c113e4dda893a8cefa53e4e061892",
+      "translated_size": 235682,
+      "unmatched_rules": 22,
+      "validation": {
+        "changedLiterals": 108,
+        "changedTemplateParts": 3,
+        "displayContextEnforced": true,
+        "file": "main.js",
+        "protectedConstantsUnchanged": true,
+        "structureUnchanged": true
+      }
+    },
+    "renderer.js": {
+      "build_stats": {
+        "appliedNodes": 982,
+        "fallbackLiteralNodes": 446,
+        "matchedRules": 957,
+        "ruleLines": 2263,
+        "skippedRules": 727,
+        "unmatchedRules": 1306
+      },
+      "matched_rules": 957,
+      "original_sha256": "df8ac40d0eca0eba878d4572929516d5b050f520391bff7b2e5aa10c238367e7",
+      "original_size": 3314350,
+      "translated_sha256": "af0fcfbe4c6fe9bc35bfb5022376fd066da37c0cb6d328c9ed3bae53392b239d",
+      "translated_size": 3309908,
+      "unmatched_rules": 1306,
+      "validation": {
+        "changedLiterals": 1338,
+        "changedTemplateParts": 112,
+        "displayContextEnforced": true,
+        "file": "renderer.js",
+        "protectedConstantsUnchanged": true,
+        "structureUnchanged": true
+      }
+    }
+  },
+  "generator": "gdzh-tools build-dictionary (Rust/oxc AST display-context application)",
+  "package_sha256": "9b9a135cb70202a01f2495d2d60b2a58f728ea5ffd1c63285ba31673e5976eb5",
+  "package_url": "https://github.com/desktop/desktop/releases/download/release-3.6.11/GitHubDesktop-3.6.11-x64-full.nupkg",
+  "platform": "win32-x64",
+  "policy": {
+    "displayContextEnforced": true,
+    "mnemonicsPreserved": true,
+    "targets": [
+      "main.js",
+      "renderer.js"
+    ],
+    "templateExpressionsUnchanged": true,
+    "wholeAstNodesOnly": true
+  },
+  "targets": [
+    "main.js",
+    "renderer.js"
+  ],
+  "translation_rules": "translations/3.6.11.zh",
+  "translation_rules_sha256": "e7cae020a549f5e7ba3df1120b7473e91ec8960d6e07607a679c13c66ef968bf",
+  "translation_source": "社区 PR #2 (SnowBall-Bqiu) .zh 译文规则为主、3.6.10 已验证译文映射补充，经本项目 AST 显示上下文与助记符门禁筛选生成",
+  "version": "3.6.11"
+}

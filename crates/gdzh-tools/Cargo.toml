@@ -1,0 +1,25 @@
+[package]
+name = "gdzh-tools"
+description = "Build, verification and release gates for GitHub Desktop Chinese localization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "gdzh-tools"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+regex.workspace = true
+chrono.workspace = true
+oxc_allocator = "0.164"
+oxc_parser = "0.164"
+oxc_ast = { version = "0.164", features = ["serialize"] }
+oxc_span = "0.164"
+oxc_estree = { version = "0.164", features = ["serialize"] }

@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gdzh-core",
+    "crates/gdzh-cli",
+    "crates/gdzh-gui",
+    "crates/gdzh-tools",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/heylumen/github-desktop-zh"
+authors = ["Heylumen"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+miniz_oxide = "0.8"
+open = "5"
+rfd = "0.16"
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "accesskit", "clipboard", "links", "system_fonts"] }
+egui = "0.38"
+winreg = "0.55"
+raw-window-handle = "0.6"
+image = { version = "0.25", default-features = false, features = ["ico"] }
+# 仅用于 Win32 只读查询与无边框窗口的系统命中（路线 B 的 DWM 系统背景 + 启动窗口几何的
+# 屏幕工作区/DPI + WM_NCHITTEST 子类）：不引入 Windows App SDK / WinRT / 任何运行时。
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_System_Power",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,30 @@
+[package]
+name = "gdzh-gui"
+description = "GUI for GitHub Desktop Chinese localization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "github-desktop-zh"
+path = "src/main.rs"
+
+[dependencies]
+gdzh-core = { path = "../gdzh-core" }
+eframe.workspace = true
+egui.workspace = true
+rfd.workspace = true
+open.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+winreg.workspace = true
+image.workspace = true
+raw-window-handle.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[build-dependencies]
+embed-resource = "3.0.12"

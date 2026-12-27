@@ -45,6 +45,15 @@ QLabel#CardSub { color: #6b7280; font-size: 12px; }
 
 /* 卡片 */
 QFrame#Card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; }
+QFrame#Card QLabel#CardTitle, QFrame#Card QLabel#CardSub { background: transparent; }
+QPushButton#Contributor { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; }
+QPushButton#Contributor:hover, QPushButton#Contributor:focus { border-color: #0d6b5e; }
+QPushButton#Contributor:pressed { background: #eef1f4; }
+QLabel#ProfileName { background: transparent; color: #111827; font-size: 14px; font-weight: 600; }
+QLabel#ProfileCount { background: transparent; color: #4b5563; font-size: 12px; }
+QLabel#ProfileAvatar { background: transparent; }
+QLabel#ProfileInitial { background: #d1fae5; color: #065f46; border-radius: 20px;
+    font-size: 16px; font-weight: 600; }
 
 /* 提示框 */
 QFrame#TipBox { background: transparent; border: none; }
@@ -168,6 +177,15 @@ QLabel#CardTitle { color: #e5e7eb; font-size: 14px; font-weight: 600; }
 QLabel#CardSub { color: #9ca3af; font-size: 12px; }
 
 QFrame#Card { background: #132622; border: 1px solid #1f3530; border-radius: 12px; }
+QFrame#Card QLabel#CardTitle, QFrame#Card QLabel#CardSub { background: transparent; }
+QPushButton#Contributor { background: #0f1f1c; border: 1px solid #1f3530; border-radius: 8px; }
+QPushButton#Contributor:hover, QPushButton#Contributor:focus { border-color: #5eead4; }
+QPushButton#Contributor:pressed { background: #1a2f2b; }
+QLabel#ProfileName { background: transparent; color: #e5e7eb; font-size: 14px; font-weight: 600; }
+QLabel#ProfileCount { background: transparent; color: #9ca3af; font-size: 12px; }
+QLabel#ProfileAvatar { background: transparent; }
+QLabel#ProfileInitial { background: #134e4a; color: #5eead4; border-radius: 20px;
+    font-size: 16px; font-weight: 600; }
 
 /* 提示框 */
 QFrame#TipBox { background: transparent; border: none; }

@@ -4,7 +4,7 @@
 # 关键优化：
 #   1) excludes 排除所有未使用的 PySide6.Qt* 子模块
 #   2) 收尾过滤 a.binaries / a.datas：剔除未用 Qt DLL、多余插件、全部翻译
-#   3) 字典仅内置最新 2 版（3.6.10、3.6.7），其余用户可放 EXE 同级 dictionaries/
+#   3) 字典仅内置最新 2 版（4.0.1、4.0.0），其余用户可放 EXE 同级 dictionaries/
 #   4) optimize=2 移除 assert + docstring，减小 .pyc 体积
 #   5) upx_exclude 中保护 Python DLL 不被 UPX 压缩（防杀软误报）
 #
@@ -73,7 +73,7 @@ a = Analysis(
         'PySide6.QtPdf', 'PySide6.QtPdfWidgets',
         'PySide6.QtOpenGL', 'PySide6.QtOpenGLWidgets',
         'PySide6.QtVirtualKeyboard',
-        'PySide6.QtNetwork', 'PySide6.QtNetworkAuth',
+        'PySide6.QtNetworkAuth',
         'PySide6.QtMultimedia', 'PySide6.QtMultimediaWidgets',
         'PySide6.QtCharts', 'PySide6.QtGraphs', 'PySide6.QtDataVisualization',
         'PySide6.QtQuick3D', 'PySide6.QtQuickControls2', 'PySide6.QtQuickWidgets',
@@ -102,7 +102,7 @@ _DROP_DLL = (
     'Qt6Pdf', 'Qt6PdfWidgets',
     'Qt6OpenGL', 'Qt6OpenGLWidgets',
     'Qt6VirtualKeyboard',
-    'Qt6Network', 'QtNetwork.pyd', 'Qt6NetworkAuth',
+    'Qt6NetworkAuth',
     'Qt6Multimedia', 'Qt6MultimediaWidgets',
     'Qt6Charts', 'Qt6Graphs', 'Qt6DataVisualization',
     'Qt6Quick3D', 'Qt6QuickControls2', 'Qt6QuickWidgets', 'Qt6QuickTemplates2',
@@ -119,9 +119,9 @@ _DROP_DLL = (
 )
 _DROP_PLUGIN = (
     'qdirect2d', 'qminimal',                       # 备用平台插件（保留 qwindows；qoffscreen 保留用于打包后自检）
-    'qwebp', 'qtiff', 'qicns', 'qgif', 'qtga', 'qwbmp', 'qpdf', 'qsvg', 'qsvgicon',
+    'qtiff', 'qicns', 'qgif', 'qtga', 'qwbmp', 'qpdf', 'qsvg', 'qsvgicon',
     'qtuiotouch', 'qnetworklistmanager', 'qtvirtualkeyboardplugin',
-    'qcertonlybackend', 'qopensslbackend', 'qschannelbackend',  # TLS（纯离线）
+    'qcertonlybackend', 'qopensslbackend',  # 保留 Windows Schannel，供贡献者目录使用 HTTPS
 )
 
 
@@ -157,7 +157,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='github-desktop-zh-1.0.3',
+    name='github-desktop-zh-1.0.4',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

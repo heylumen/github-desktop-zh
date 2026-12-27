@@ -4,7 +4,7 @@
 zhtool.py — GitHub Desktop 中文汉化补丁工具（版本无关 / version-agnostic）
 =========================================================================
 
-适用对象：GitHub Desktop 的 renderer.js 与 main.js（位于安装目录
+适用对象：GitHub Desktop 的 main.js、renderer.js 和可选的 crash.js、429.js（位于安装目录
          resources/app/ 下）。本工具与具体版本解耦：只要提供目标版本的
          main.js / renderer.js 和一份 .zh 词典，即可完成汉化，并报告
          「未命中（字符串已变更/移除）」与「新增（需补译）」的差异。
@@ -14,7 +14,7 @@ zhtool.py — GitHub Desktop 中文汉化补丁工具（版本无关 / version-a
     例： "Add worktree">*.*<"新建工作树">*.*<worktree>*.*<renderer.js
 
 子命令：
-    apply   把一份或多份 .zh 应用到 main.js / renderer.js（自动备份 .bak，
+    apply   把一份或多份 .zh 应用到主脚本和词典指定的可选脚本（自动备份 .bak，
             并记录 SHA-256 完整性清单，供 verify / watch 使用）
     scan    从目标 renderer.js 中扫描候选英文 UI 串，输出待翻译 .zh 桩文件
     merge   把多份 .zh 合并成一份（去重，保留顺序，后者覆盖前者）
@@ -49,7 +49,9 @@ import time
 import zhpaths
 
 DELIM = ">*.*<"  # .zh 字段分隔符
-KNOWN_TARGETS = zhpaths.TARGETS
+REQUIRED_TARGETS = zhpaths.TARGETS
+OPTIONAL_TARGETS = zhpaths.OPTIONAL_TARGETS
+KNOWN_TARGETS = REQUIRED_TARGETS + OPTIONAL_TARGETS
 MANIFEST_NAME = ".zhtool_manifest.json"  # 打补丁后写入的 SHA-256 清单
 
 
@@ -77,8 +79,7 @@ def load_manifest(path):
 def save_manifest(path, data):
     """写入完整性清单；失败只告警，不影响汉化结果。"""
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _atomic_write_bytes(path, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
         return True
     except OSError as e:
         sys.stderr.write(f"[warn] 无法写入完整性清单 {path}: {e}\n")
@@ -164,8 +165,8 @@ def _atomic_write_bytes(path, data, mode=None):
         raise
 
 
-def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
-    """把 .zh 事务式应用到 main.js / renderer.js。
+def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print, *, allow_unknown_version=False):
+    """把 .zh 事务式应用到主脚本和词典指定的可选脚本。
 
     非 dry-run 时的约束：
     - 必须同时提供 main.js 与 renderer.js，禁止只改一半；
@@ -173,48 +174,74 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
     - 任一替换失败，已替换文件用内存中的原始内容回滚；
     - 已有 .bak 不覆盖，但回滚不依赖 .bak 是否存在。
     """
-    by_target = {t: [] for t in KNOWN_TARGETS}
-    total = 0
-    for zf in zh_files:
-        for e in load_zh(zf):
-            total += 1
-            tgt = e[3].strip()
-            if tgt in by_target:
-                by_target[tgt].append(e)
-            else:
-                sys.stderr.write(f"[warn] 未知目标文件 {tgt!r}，按 renderer.js 处理：{e[0]!r}\n")
-                by_target["renderer.js"].append(e)
-
+    app_files = [(name, os.fspath(path)) for name, path in app_files]
+    zh_files = list(zh_files)
     manifest = {"version": 1, "zh": [os.path.abspath(z) for z in zh_files],
                 "files": {}, "ok": True, "failures": []}
     failures = manifest["failures"]
+    by_target = {t: [] for t in KNOWN_TARGETS}
+    rule_versions = set()
+    total = 0
+    for zf in zh_files:
+        version = os.path.splitext(os.path.basename(zf))[0]
+        if zhpaths.is_version_name(version):
+            rule_versions.add(version)
+        for e in load_zh(zf):
+            total += 1
+            tgt = e[3].strip()
+            if tgt in by_target and e[0]:
+                by_target[tgt].append(e)
+            else:
+                failures.append(f"词典 {zf} 的目标文件或原文无效：{tgt!r}，{e[0]!r}")
+
+    # 不修改或监控未在词典内声明的可选模块，也不接受任意脚本名。
+    app_files = [(name, path) for name, path in app_files
+                 if name not in OPTIONAL_TARGETS or by_target[name]]
     targets = {name for name, _ in app_files}
+    if targets - set(KNOWN_TARGETS) or len(targets) != len(app_files):
+        failures.append("目标脚本名称无效或重复")
+    if not dry_run:
+        missing = sorted(set(REQUIRED_TARGETS) - targets)
+        if missing:
+            failures.append("缺少目标文件：" + "、".join(missing))
+        if len({os.path.normcase(os.path.abspath(path)) for _, path in app_files}) != len(app_files):
+            failures.append("不能将同一文件作为多个目标脚本")
+        directories = {os.path.normcase(os.path.dirname(os.path.abspath(path))) for _, path in app_files}
+        if len(directories) > 1:
+            failures.append("目标脚本必须位于同一个安装目录")
+        for directory in directories:
+            info = zhpaths.inspect_install(directory)
+            if info.version_conflict:
+                failures.extend(info.errors)
+            elif not info.version and not allow_unknown_version:
+                failures.append("无法识别客户端版本。核对版本后可用 --allow-unknown-version 确认。")
+            elif info.version:
+                for version in sorted(rule_versions):
+                    if info.version != version:
+                        failures.append(f"客户端版本 {info.version} 与 {version}.zh 不一致，未写入任何文件。")
 
     applied = 0
-    if not dry_run and targets != set(KNOWN_TARGETS):
-        missing = sorted(set(KNOWN_TARGETS) - targets)
-        failures.append("缺少目标文件：" + "、".join(missing))
-        log("✗ [错误] 为保持 main.js / renderer.js 一致，必须同时提供两个文件；未写入任何文件")
-    else:
-        plan = []
+    plan = []
+    if not failures:
         for tgt, path in app_files:
-            entries = by_target.get(tgt, [])
-            if not entries:
-                log(f"\n· {tgt}: 词典中无对应条目，跳过。")
-                continue
             if not os.path.isfile(path):
                 failures.append(f"{tgt}: 文件不存在")
                 continue
             try:
-                with open(path, encoding="utf-8") as handle:
-                    src = handle.read()
-                original = src.encode("utf-8")
+                with open(path, "rb") as handle:
+                    original = handle.read()
+                if not original:
+                    failures.append(f"{tgt}: 文件为空")
+                    continue
+                src = original.decode("utf-8")
                 mode = os.stat(path).st_mode
-            except OSError as error:
+            except (OSError, UnicodeError) as error:
                 failures.append(f"{tgt}: 读取失败：{error}")
                 continue
+            entries = by_target[tgt]
+            # 单脚本词典也要为两个主脚本保留成对的备份，以便从 GUI 还原。
             new_text, matched, unmatched = apply_entries(src, entries)
-            log(f"\n■ {tgt}  ({len(src)} → {len(new_text)} 字节)")
+            log(f"\n■ {tgt}  ({len(src)} → {len(new_text)} 字符)")
             log(f"  词典条目 {len(entries)} | 命中 {len(matched)} | 未命中 {len(unmatched)}")
             if unmatched:
                 log("  ⚠ 未命中（可能该串在新版已被改名/移除，建议核对）：")
@@ -228,6 +255,8 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
                 "matched": len(matched), "unmatched": len(unmatched),
             })
 
+        if not any(by_target[tgt] for tgt in targets):
+            failures.append("没有适用于当前脚本的词典条目")
         if failures:
             log("\n✗ [错误] 预检失败，未写入任何文件")
         elif dry_run:
@@ -235,7 +264,7 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
         else:
             applied = 0
             temps = {}
-            backups = {}
+            created_backups = []
             replaced = []
             try:
                 # 1) 先创建所有临时文件，不触碰目标
@@ -261,20 +290,24 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
                 # 2) 备份只补齐缺失项，绝不覆盖既有 .bak
                 for item in plan:
                     backup = item["path"] + ".bak"
-                    backups[item["target"]] = backup
                     if not os.path.exists(backup):
                         _atomic_write_bytes(backup, item["original"], item["mode"])
+                        created_backups.append(backup)
                         log(f"  ✓ 已备份原文件 -> {backup}")
 
                 # 3) 逐个原子替换；任何失败均回滚已替换文件
                 for item in plan:
-                    temp_path = temps.pop(item["target"], None)
-                    if temp_path is None:
-                        raise OSError(f"{item['target']} 临时文件缺失")
+                    if sha256_of(item["path"]) != hashlib.sha256(item["original"]).hexdigest():
+                        raise OSError(f"{item['target']} 在应用期间已被其他程序修改")
+                    temp_path = temps[item["target"]]
                     os.replace(temp_path, item["path"])
+                    del temps[item["target"]]
                     replaced.append(item)
+                    if sha256_of(item["path"]) != hashlib.sha256(item["new"]).hexdigest():
+                        raise OSError(f"{item['target']} 写入校验失败")
                     log(f"  ✓ 已写入汉化后的 {item['target']}")
                     applied += 1
+                manifest["files"] = {target: sha256_of(path) for target, path in app_files}
             except BaseException as error:
                 log(f"\n✗ [错误] 写入失败：{error}")
                 failures.append(f"写入失败：{error}")
@@ -284,7 +317,10 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
                         _atomic_write_bytes(item["path"], item["original"], item["mode"])
                     except OSError as rollback_error:
                         rollback_errors.append(f"{item['target']}: {rollback_error}")
-                for temp_path in temps.values():
+                cleanup = list(temps.values())
+                if not rollback_errors:
+                    cleanup.extend(created_backups)
+                for temp_path in cleanup:
                     try:
                         if os.path.exists(temp_path):
                             os.unlink(temp_path)
@@ -297,13 +333,6 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
                     log("  ↩ 已回滚本次已写入的文件，原文件内容保持不变")
                 applied = 0
 
-            if not failures:
-                for target, path in app_files:
-                    manifest["files"][target] = sha256_of(path)
-            else:
-                applied = 0
-                manifest["files"] = {}
-
         if not dry_run and applied == 0 and not failures:
             failures.append("没有任何文件被成功写入")
 
@@ -315,8 +344,8 @@ def apply_to_files(app_files, zh_files, dry_run, manifest_path=None, log=print):
     else:
         log("\n=== 汇总：词典条目 %d | 命中 %d | 未命中 %d ===" % (
             total,
-            sum(item["matched"] for item in locals().get("plan", [])),
-            sum(item["unmatched"] for item in locals().get("plan", []))))
+            sum(item["matched"] for item in plan),
+            sum(item["unmatched"] for item in plan)))
         log("结论：应用完成 ✓")
     if manifest_path and not dry_run and manifest["ok"]:
         if save_manifest(manifest_path, manifest):
@@ -425,9 +454,18 @@ def cmd_merge(args):
 # --------------------------------------------------------------------------
 # 完整性校验 + 自动重打补丁（策略 C）
 # --------------------------------------------------------------------------
+def _cli_files(args):
+    """显式脚本只使用用户给出的路径，避免从另一份安装补齐目标。"""
+    appdir = args.appdir
+    if not (appdir or args.main or args.renderer):
+        appdir = autodetect_appdir()
+    if appdir:
+        appdir = zhpaths.inspect_install(appdir).appdir or zhpaths.expand_path(appdir)
+    return appdir, resolve_app_files(appdir, args.main, args.renderer)
+
+
 def cmd_verify(args):
-    appdir = args.appdir or autodetect_appdir()
-    files = resolve_app_files(appdir, args.main, args.renderer)
+    appdir, files = _cli_files(args)
     if not files:
         sys.stderr.write("未找到 main.js / renderer.js，请用 --appdir 指定安装目录。\n")
         return 2
@@ -446,6 +484,11 @@ def cmd_verify(args):
         print("请先执行一次 apply 生成清单，再运行 verify。")
         return 1
 
+    expected_files = manifest["files"]
+    if appdir and not (args.main or args.renderer):
+        # 报告清单中记录但已消失的脚本，兼容没有可选模块的旧清单。
+        files = [(target, os.path.join(appdir, target)) for target in KNOWN_TARGETS
+                 if target in REQUIRED_TARGETS or target in expected_files]
     ok_all = True
     for target, path in files:
         if not os.path.isfile(path):
@@ -497,7 +540,7 @@ def _resolve_watch_targets(appdir, args):
             print(f"[发现] 安装目录已变更：{appdir} -> {latest}")
             appdir = latest
     files = resolve_app_files(appdir, None, None)
-    if len(files) < len(KNOWN_TARGETS):
+    if not set(REQUIRED_TARGETS).issubset(dict(files)) and not getattr(args, "appdir", None):
         detected = autodetect_appdir()
         if detected and detected != appdir:
             print(f"[发现] 已切换安装目录：{appdir or '(未指定)'} -> {detected}")
@@ -507,8 +550,9 @@ def _resolve_watch_targets(appdir, args):
 
 
 def cmd_watch(args):
-    appdir = args.appdir or autodetect_appdir()
-    files = resolve_app_files(appdir, None, None)
+    appdir, files = _cli_files(args)
+    optional = {entry[3].strip() for dictionary in args.zh for entry in load_zh(dictionary)
+                if entry[3].strip() in OPTIONAL_TARGETS}
     if not files:
         sys.stderr.write("未找到 main.js / renderer.js；将持续尝试自动检测。\n")
     manifest_path = args.manifest
@@ -524,7 +568,9 @@ def cmd_watch(args):
             try:
                 previous_appdir = appdir
                 appdir, files = _resolve_watch_targets(appdir, args)
-                if len(files) < len(KNOWN_TARGETS):
+                files = [(target, path) for target, path in files
+                         if target in REQUIRED_TARGETS or target in optional]
+                if not set(REQUIRED_TARGETS).issubset(dict(files)):
                     print(f"[{time.strftime('%H:%M:%S')}] 未找到完整的 main.js / renderer.js，等待重试…")
                     time.sleep(max(1, min(args.interval, 10)))
                     continue
@@ -533,6 +579,11 @@ def cmd_watch(args):
                     manifest = load_manifest(manifest_path) or {
                         "version": 1, "zh": [], "files": {}}
                 recorded = manifest.get("files", {})
+                missing = optional.intersection(recorded).difference(dict(files))
+                if missing:
+                    print(f"清单中的脚本暂时缺失：{'、'.join(sorted(missing))}，等待重试…")
+                    time.sleep(max(1, min(args.interval, 10)))
+                    continue
                 changed = [target for target, path in files
                            if recorded.get(target) != sha256_of(path)]
                 if changed:
@@ -542,11 +593,13 @@ def cmd_watch(args):
                         print("  · 文件仍在变化或已消失，稍后重试")
                         time.sleep(max(1, min(args.interval, 10)))
                         continue
-                    manifest = apply_to_files(files, args.zh, False, manifest_path)
-                    if manifest.get("ok"):
+                    report = apply_to_files(files, args.zh, False, manifest_path,
+                                            allow_unknown_version=args.allow_unknown_version)
+                    if report.get("ok"):
+                        manifest = report
                         print("  ✓ 已重新应用汉化")
                     else:
-                        print(f"  ✗ 重新应用未完全成功：{'; '.join(manifest.get('failures') or [])}")
+                        print(f"  ✗ 重新应用未完全成功：{'; '.join(report.get('failures') or [])}")
                 elif runs == 1:
                     print(f"[{time.strftime('%H:%M:%S')}] 当前已是最新汉化状态，开始监控文件变化…")
             except Exception as error:  # noqa: BLE001
@@ -565,7 +618,14 @@ def autodetect_appdir():
 
 
 def resolve_app_files(appdir, main_path, renderer_path):
-    return zhpaths.resolve_app_files(appdir, main_path, renderer_path)
+    """主脚本沿用共享解析规则，整目录操作另发现可选脚本。"""
+    files = zhpaths.resolve_app_files(appdir, main_path, renderer_path)
+    if appdir and not (main_path or renderer_path):
+        for name in OPTIONAL_TARGETS:
+            path = os.path.join(appdir, name)
+            if os.path.isfile(path):
+                files.append((name, path))
+    return files
 
 
 # --------------------------------------------------------------------------
@@ -575,12 +635,14 @@ def main():
     ap = argparse.ArgumentParser(description="GitHub Desktop 中文汉化补丁工具")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    pa = sub.add_parser("apply", help="把 .zh 应用到 main.js / renderer.js")
+    pa = sub.add_parser("apply", help="把 .zh 应用到主脚本和存在的 crash.js、429.js")
     pa.add_argument("--appdir", help="GitHub Desktop 的 resources/app 目录（自动定位可省略）")
     pa.add_argument("--main", help="显式指定 main.js 路径")
     pa.add_argument("--renderer", help="显式指定 renderer.js 路径")
     pa.add_argument("--zh", nargs="+", required=True, help="一份或多份 .zh 词典")
     pa.add_argument("--dry-run", action="store_true", help="只报告，不写文件")
+    pa.add_argument("--allow-unknown-version", action="store_true",
+                    help="已手动确认无法自动识别的客户端版本与词典一致")
     pa.add_argument("--manifest", help="指定/保存完整性清单路径（默认写进 appdir 下的 .zhtool_manifest.json）")
 
     ps = sub.add_parser("scan", help="从 renderer.js 扫描候选英文串")
@@ -603,6 +665,8 @@ def main():
     pw.add_argument("--main", help="显式指定 main.js 路径")
     pw.add_argument("--renderer", help="显式指定 renderer.js 路径")
     pw.add_argument("--zh", nargs="+", required=True, help="一份或多份 .zh 词典")
+    pw.add_argument("--allow-unknown-version", action="store_true",
+                    help="已手动确认无法自动识别的客户端版本与词典一致")
     pw.add_argument("--interval", type=int, default=60, help="轮询间隔秒数（默认 60）")
     pw.add_argument("--stable-seconds", type=float, default=2.0,
                     help="检测到变化后等待文件稳定的秒数（默认 2）")
@@ -611,8 +675,7 @@ def main():
     args = ap.parse_args()
 
     if args.cmd == "apply":
-        appdir = args.appdir or autodetect_appdir()
-        files = resolve_app_files(appdir, args.main, args.renderer)
+        appdir, files = _cli_files(args)
         if not files:
             if args.main or args.renderer:
                 sys.stderr.write("指定的 --main / --renderer 路径不存在，请检查。\n")
@@ -626,7 +689,8 @@ def main():
         manifest_path = args.manifest
         if manifest_path is None and appdir and not args.dry_run:
             manifest_path = os.path.join(appdir, MANIFEST_NAME)
-        report = apply_to_files(files, args.zh, args.dry_run, manifest_path)
+        report = apply_to_files(files, args.zh, args.dry_run, manifest_path,
+                                allow_unknown_version=args.allow_unknown_version)
         return 0 if report.get("ok") else 1
 
     if args.cmd == "scan":

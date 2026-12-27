@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 from pathlib import Path
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 GUI = ROOT / "gui"
@@ -28,12 +28,13 @@ os.environ.setdefault("GDF_FORCE_OPAQUE", "1")
 sys.path.insert(0, str(GUI))
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtCore import QSettings, QSignalBlocker  # noqa: E402
 from PySide6.QtGui import QFont, QFontDatabase, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import app as ui  # noqa: E402
+from contributors import Contributor  # noqa: E402
 
 WIDTH, HEIGHT = 1000, 660
 TOLERANCE = 0.02       # <=2% pixels may differ (font AA / OS chrome)
@@ -42,27 +43,26 @@ THEMES = ("light", "dark")
 PAGES = (("home", "汉化"), ("about", "关于"))
 
 
-FIXTURE_ROOT = Path(os.environ.get("PUBLIC", r"C://Users//Public")) / "Documents" / "GitHubDesktopVisual"
-
-
-def make_fixture() -> Path:
-    shutil.rmtree(FIXTURE_ROOT, ignore_errors=True)
-    appdir = FIXTURE_ROOT / "GitHubDesktop" / "app-3.6.10" / "resources" / "app"
+def make_fixture(temp: Path) -> Path:
+    appdir = temp / "GitHubDesktop" / "app-4.0.1" / "resources" / "app"
     appdir.mkdir(parents=True)
     (appdir / "main.js").write_text('"About GitHub Desktop"', encoding="utf-8")
     (appdir / "renderer.js").write_text('"Changes"', encoding="utf-8")
-    (appdir / "package.json").write_text('{"version":"3.6.10"}', encoding="utf-8")
+    (appdir / "package.json").write_text('{"version":"4.0.1"}', encoding="utf-8")
     (appdir.parent.parent.parent / "Update.exe").write_bytes(b"update")
     return appdir
 
 
-def build_window(temp: Path):
-    fake = make_fixture()
+def build_window(temp: Path, *, live_contributors=False):
+    fake = make_fixture(temp)
+    os.environ["COPILOT_HOME"] = str(temp / "copilot")
+    os.environ["GITHUB_DESKTOP_ZH_LOCAL_DICT"] = str(temp / "local-dictionaries")
+    os.environ["GITHUB_DESKTOP_ZH_LOG_DIR"] = str(temp / "logs")
     ui.App._remember_install = lambda self, path: None
     ui.App._last_install = lambda self: ""
     ui.App._detect_system_theme = lambda self: "light"
     ui.zhcore.locate = lambda preferred=None: str(fake)
-    ui.zhcore.list_versions = lambda: ["3.6.10", "3.6.7"]
+    ui.zhcore.list_versions = lambda: ["4.0.1", "4.0.0"]
     qapp = QApplication.instance() or QApplication([])
     # 无头 Qt 默认字体库不含中文字体回退，显式加载系统字体，避免截图出现方框。
     for font_path in (
@@ -78,7 +78,18 @@ def build_window(temp: Path):
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(settings))
     QSettings.setPath(QSettings.IniFormat, QSettings.SystemScope, str(settings))
     qapp.setFont(QFont("Microsoft YaHei UI" if "Microsoft YaHei UI" in QFontDatabase.families() else "Segoe UI", 9))
-    win = ui.App()
+    win = ui.App(load_contributors=live_contributors)
+    # 保留临时目录中真实探测出的状态，遮蔽含用户名和随机字符的测试路径。
+    with QSignalBlocker(win.path_var):
+        win.path_var.setText(r"D:\Apps\GitHubDesktop\app-4.0.1\resources\app")
+        win.path_var.setCursorPosition(0)
+    if not live_contributors:
+        # 视觉回归不依赖网络、头像内容或仓库实时提交次数。
+        with patch.object(win.contributors, "_get"):
+            win.contributors._show_people([
+                Contributor("heylumen", 25678988, 4),
+                Contributor("SnowBall-Bqiu", 145740349, 1),
+            ])
     win.resize(WIDTH, HEIGHT)
     win.show()
     QTest.qWait(500)
@@ -148,7 +159,6 @@ def main(argv=None) -> int:
                         failures.append(
                             f"{theme}-{label}: {changed:.2%} > {args.tolerance:.2%}")
         finally:
-            shutil.rmtree(FIXTURE_ROOT, ignore_errors=True)
             win.copilot_editor.setPlainText(win._copilot_loaded_text)
             win._worker = None
             win.close()

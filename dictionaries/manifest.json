@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-11-21T04:47:59+00:00",
+  "generated_at": "2026-12-27T05:23:18+00:00",
   "targets": [
     "main.js",
     "renderer.js"
@@ -289,6 +289,124 @@
         "renderer.js": {
           "sha256": "5ced5baccf49bd3d1f0f2e243799b49ff0cbd527da485b397396c0c1821c0494",
           "size": 3308427
+        }
+      }
+    },
+    "3.6.11": {
+      "source": "official-adaptation",
+      "files": {
+        "main.js": {
+          "sha256": "26c1ed8ddb3d0797410a1593d9db787f7435e68a2037ac8643df66e581c2834a",
+          "size": 235755
+        },
+        "renderer.js": {
+          "sha256": "0ec767415882b97eded3f5b4e248829c0ed23112ac6da6ddb0c3ed0a998e5f86",
+          "size": 3309626
+        },
+        "crash.js": {
+          "sha256": "0d78b0e24817de38600cce4663ee283078e0586bfe60759a92d9a651a1dd953d",
+          "size": 146345
+        }
+      }
+    },
+    "3.7.0": {
+      "source": "official-adaptation",
+      "files": {
+        "main.js": {
+          "sha256": "7313e07d79bcc3a58c4a515ac18ebc8d9d10236fe1717c1aca01f40de6bc7f26",
+          "size": 235718
+        },
+        "renderer.js": {
+          "sha256": "4cfb83a672b5f0aec303d8cd3794373914d29d2215a639b88f30f874b76da355",
+          "size": 3968741
+        },
+        "crash.js": {
+          "sha256": "c534067a2c8f8bdf44ae9dbc755bfc9ad41c69193156df86d487a275d96900ea",
+          "size": 146344
+        }
+      }
+    },
+    "3.7.1": {
+      "source": "official-adaptation",
+      "files": {
+        "main.js": {
+          "sha256": "c3c6965b9ee81e667ad37ffcb7bcedd08f1fc656a4a78064d9a519341562ff6b",
+          "size": 235696
+        },
+        "renderer.js": {
+          "sha256": "17cc2c3cf0792428f588f73e7cbd2377127b6b94381e10b2ee7d175c8ebbe38a",
+          "size": 4063346
+        },
+        "crash.js": {
+          "sha256": "ed34a5a5c65aea3a128265070cbba2884a78e1204d8a98d84841519fe561d793",
+          "size": 146344
+        },
+        "429.js": {
+          "sha256": "e7cb924a51286d6a4bf00c205f88aecce8c6f09bd438ca83dbc92f94cb2e34d7",
+          "size": 9313
+        }
+      }
+    },
+    "3.7.2": {
+      "source": "official-adaptation",
+      "files": {
+        "main.js": {
+          "sha256": "c48816dc44a3795b59a07dd4cb736c644e848b4b5f03e4df65f90318bd420502",
+          "size": 235696
+        },
+        "renderer.js": {
+          "sha256": "79187d33d742b9c6c73052f23032df5b4e98e594662bc285a5c1cc8cf71787d8",
+          "size": 4068279
+        },
+        "crash.js": {
+          "sha256": "067982b125bc9523d4c8571754b11903a60cb1e71b325f57b5702f0654ce5647",
+          "size": 146344
+        },
+        "429.js": {
+          "sha256": "e7cb924a51286d6a4bf00c205f88aecce8c6f09bd438ca83dbc92f94cb2e34d7",
+          "size": 9313
+        }
+      }
+    },
+    "4.0.0": {
+      "source": "official-adaptation",
+      "files": {
+        "main.js": {
+          "sha256": "687c1335f6577ce35ee36f339f0b518e26104a002de180dd337a6099d8943f99",
+          "size": 236963
+        },
+        "renderer.js": {
+          "sha256": "5951b3f2e79295d25d1d57ef36c86ba2b4434f317184bf10289f8ece3edd9030",
+          "size": 4216031
+        },
+        "crash.js": {
+          "sha256": "acc04ac1e7c08ff1f510563f970ebd9db99388e9fda3c12bf8eff07239b9d1ce",
+          "size": 147217
+        },
+        "429.js": {
+          "sha256": "e7cb924a51286d6a4bf00c205f88aecce8c6f09bd438ca83dbc92f94cb2e34d7",
+          "size": 9313
+        }
+      }
+    },
+    "4.0.1": {
+      "source": "official-adaptation",
+      "files": {
+        "main.js": {
+          "sha256": "6a15000b265554e4051871003906a6ce13e17a83e4419f24ba88865941bf7389",
+          "size": 237377
+        },
+        "renderer.js": {
+          "sha256": "29e553e4be6641d2caf3a3cf9dd21f55146281b041545cea885759e68cd602e8",
+          "size": 4221539
+        },
+        "crash.js": {
+          "sha256": "8393876adcea641125580c8cfd3232fa44d49c67313b74a6f0af341ccb4fa102",
+          "size": 147746
+        },
+        "429.js": {
+          "sha256": "e7cb924a51286d6a4bf00c205f88aecce8c6f09bd438ca83dbc92f94cb2e34d7",
+          "size": 9313
         }
       }
     }

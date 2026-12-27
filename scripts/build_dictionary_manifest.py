@@ -12,13 +12,16 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DICTIONARIES = ROOT / "dictionaries"
 TARGETS = ("main.js", "renderer.js")
+OPTIONAL_TARGETS = ("crash.js", "429.js")
 SCHEMA = 1
 
 
@@ -36,26 +39,43 @@ def version_key(version):
 
 
 def collect():
+    """收集每版实际提供的脚本，核对官方适配版的来源记录后再生成清单。"""
     entries = {}
     for directory in sorted(DICTIONARIES.iterdir(), key=lambda p: version_key(p.name)):
         if not directory.is_dir():
             continue
-        if not all((directory / target).is_file() for target in TARGETS):
+        scripts = {p.name for p in directory.iterdir() if p.suffix.lower() == ".js" and p.is_file()}
+        if not scripts and not re.fullmatch(r"\d+\.\d+\.\d+", directory.name):
             continue
+        missing = set(TARGETS) - scripts
+        extra = scripts.difference(TARGETS, OPTIONAL_TARGETS)
+        if missing:
+            raise ValueError(f"{directory.name}: 缺少必需脚本 {', '.join(sorted(missing))}")
+        if extra:
+            raise ValueError(f"{directory.name}: 不支持的脚本 {', '.join(sorted(extra))}")
         files = {}
-        for target in TARGETS:
+        for target in TARGETS + OPTIONAL_TARGETS:
+            if target not in scripts:
+                continue
             path = directory / target
-            files[target] = {"sha256": sha256(path), "size": path.stat().st_size}
+            size = path.stat().st_size
+            if not size:
+                raise ValueError(f"{directory.name}/{target}: 脚本为空")
+            files[target] = {"sha256": sha256(path), "size": size}
         source = "upstream-743859910"
         provenance = directory / "provenance.json"
         if provenance.is_file():
+            record = json.loads(provenance.read_text(encoding="utf-8"))
+            if not isinstance(record, dict) or record.get("version") != directory.name:
+                raise ValueError(f"{directory.name}: provenance.json 版本不一致")
+            recorded = record.get("files")
+            if not isinstance(recorded, dict) or set(recorded) != scripts:
+                raise ValueError(f"{directory.name}: 脚本列表与 provenance.json 不一致")
+            for target, info in files.items():
+                item = recorded[target]
+                if not isinstance(item, dict) or item.get("translated_sha256") != info["sha256"]:
+                    raise ValueError(f"{directory.name}/{target}: 散列与 provenance.json 不一致")
             source = "official-adaptation"
-            try:
-                record = json.loads(provenance.read_text(encoding="utf-8"))
-                if record.get("package_sha256"):
-                    source = "official-adaptation"
-            except (OSError, ValueError):
-                pass
         entries[directory.name] = {"source": source, "files": files}
     return entries
 
@@ -70,27 +90,32 @@ def build_manifest(entries):
 
 
 def check(manifest):
-    versions = manifest.get("versions") or {}
+    """比对每版完整的文件集合，漏登记或额外登记可选脚本均视为失败。"""
+    if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA or manifest.get("targets") != list(TARGETS):
+        return ["清单格式或必需脚本列表不匹配"]
+    versions = manifest.get("versions")
+    if not isinstance(versions, dict) or not versions:
+        return ["清单未登记字典版本"]
+    try:
+        actual = collect()
+    except (OSError, ValueError) as error:
+        return [str(error)]
     failures = []
-    for version in sorted(versions, key=version_key):
-        directory = DICTIONARIES / version
-        if not directory.is_dir():
-            failures.append(f"{version}: 缺少目录")
+    for version, entry in actual.items():
+        saved = versions.get(version)
+        if not isinstance(saved, dict) or not isinstance(saved.get("files"), dict):
+            failures.append(f"{version}: 目录存在但清单未登记文件")
             continue
-        for target in TARGETS:
-            path = directory / target
-            expected = ((versions[version].get("files") or {}).get(target) or {}).get("sha256")
-            if not path.is_file():
-                failures.append(f"{version}/{target}: 文件缺失")
-            elif not expected:
-                failures.append(f"{version}/{target}: 清单缺少散列")
-            elif sha256(path) != expected:
-                failures.append(f"{version}/{target}: 散列不一致")
-    actual = set(collect())
-    recorded = set(versions)
-    for version in sorted(actual - recorded, key=version_key):
-        failures.append(f"{version}: 目录存在但未登记到清单")
-    for version in sorted(recorded - actual, key=version_key):
+        if saved.get("source") != entry["source"]:
+            failures.append(f"{version}: 字典来源不一致")
+        for target in sorted(entry["files"].keys() | saved["files"].keys()):
+            if target not in saved["files"]:
+                failures.append(f"{version}/{target}: 清单未登记")
+            elif target not in entry["files"]:
+                failures.append(f"{version}/{target}: 文件缺失或不支持")
+            elif entry["files"][target] != saved["files"][target]:
+                failures.append(f"{version}/{target}: 散列或文件大小不一致")
+    for version in sorted(versions.keys() - actual.keys(), key=version_key):
         failures.append(f"{version}: 清单已登记但目录不可用")
     return failures
 
@@ -107,7 +132,7 @@ def main(argv=None):
             return 1
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except ValueError as error:
+        except (OSError, ValueError) as error:
             print(f"[错误] 清单无法解析：{error}", file=sys.stderr)
             return 1
         failures = check(manifest)
@@ -118,13 +143,24 @@ def main(argv=None):
         print(f"✓ 字典清单校验通过：{len(manifest.get('versions') or {})} 个版本")
         return 0
 
-    entries = collect()
+    try:
+        entries = collect()
+    except (OSError, ValueError) as error:
+        print(f"[错误] 无法生成清单：{error}", file=sys.stderr)
+        return 1
     if not entries:
         print("[错误] 未找到任何字典版本", file=sys.stderr)
         return 1
     manifest = build_manifest(entries)
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp = tempfile.NamedTemporaryFile(dir=DICTIONARIES, delete=False, mode="w", encoding="utf-8")
+    temp_path = Path(temp.name)
+    try:
+        with temp:
+            json.dump(manifest, temp, ensure_ascii=False, indent=2)
+            temp.write("\n")
+        os.replace(temp_path, manifest_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
     print(f"✓ 已生成 {manifest_path}（{len(entries)} 个版本）")
     return 0
 

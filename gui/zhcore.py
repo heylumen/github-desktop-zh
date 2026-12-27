@@ -5,7 +5,7 @@
 设计要点：
 - 路径与版本事实统一来自 ``zhpaths``，支持官方安装与便携/绿色版。
 - 任何写操作都返回 ``OperationResult``，失败必须可被 GUI/CLI 看见。
-- 应用汉化采用“备份 → 暂存 → 双文件替换 → 失败回滚”的事务流程。
+- 应用汉化采用“备份 → 暂存 → 整组替换 → 校验 → 失败回滚”的事务流程。
 - 自动更新操作严格限定在指定安装，绝不回退修改另一份安装。
 """
 from __future__ import annotations
@@ -28,6 +28,7 @@ if REPO_ROOT not in sys.path:
 import zhpaths
 from zhpaths import (
     BACKUP_MANIFEST_NAME,
+    OPTIONAL_TARGETS,
     TARGETS,
     autodetect_appdir,
     inspect_install,
@@ -37,6 +38,7 @@ from zhpaths import (
 
 DICTIONARY_MANIFEST = "manifest.json"
 LOCAL_IMPORT_RECORD = "local-import.json"
+RULES_MANIFEST_NAME = ".zhtool_manifest.json"
 
 
 @dataclass
@@ -98,6 +100,12 @@ def local_dict_dir():
 # --------------------------------------------------------------------------
 # 字典发现与完整性
 # --------------------------------------------------------------------------
+def _dictionary_targets(directory):
+    """可选模块只从已选定的同一份字典中取，不搜索其他版本或猜测数字块。"""
+    return TARGETS + tuple(name for name in OPTIONAL_TARGETS
+                           if os.path.isfile(os.path.join(directory, name)))
+
+
 def _scan_dict_dirs():
     vers = {}
     for base, source in ((resource("dictionaries"), "内置"),
@@ -162,16 +170,25 @@ def _manifest_entry(manifest, version):
     return entry if isinstance(entry, dict) else None
 
 
-def _verify_path_with_entry(path, entry):
-    for target in TARGETS:
-        actual_path = os.path.join(path, target)
-        if not os.path.isfile(actual_path):
-            return False
-        expected = None
-        if entry and isinstance(entry.get("files"), dict):
-            expected = (entry["files"].get(target) or {}).get("sha256")
-        if not expected or str(expected).lower() != sha256_file(actual_path):
-            return False
+def _verify_path_with_entry(path, entry, data=None):
+    files = entry.get("files") if isinstance(entry, dict) else None
+    if not isinstance(files, dict) or set(files) != set(_dictionary_targets(path)):
+        return False
+    if data is not None and set(data) != set(files):
+        return False
+    try:
+        for name, record in files.items():
+            actual = os.path.join(path, name)
+            if not isinstance(record, dict) or not os.path.isfile(actual):
+                return False
+            size = len(data[name]) if data is not None else os.path.getsize(actual)
+            if not size or record.get("size", size) != size:
+                return False
+            digest = _sha256_bytes(data[name]) if data is not None else sha256_file(actual)
+            if str(record.get("sha256", "")).lower() != digest:
+                return False
+    except (KeyError, OSError):
+        return False
     return True
 
 
@@ -181,7 +198,7 @@ def dictionary_snapshot(version):
     if not info:
         return None
     files = {}
-    for target in TARGETS:
+    for target in _dictionary_targets(info["path"]):
         path = os.path.join(info["path"], target)
         files[target] = {"path": path, "size": os.path.getsize(path),
                          "sha256": sha256_file(path)}
@@ -195,17 +212,18 @@ def validate_dictionaries(log=print):
     if manifest is None:
         return _result(False, "manifest_missing",
                        f"✗ [错误] 缺少字典清单：{manifest_path}").emit(log)
-    if "__error__" in manifest:
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("versions"), dict):
+        reason = manifest.get("__error__") if isinstance(manifest, dict) else None
         return _result(False, "manifest_invalid",
-                       f"✗ [错误] 字典清单无法解析：{manifest['__error__']}").emit(log)
+                       f"✗ [错误] 字典清单无法解析：{reason or '缺少版本记录'}").emit(log)
 
     builtin_root = resource("dictionaries")
     builtin_versions = []
     if os.path.isdir(builtin_root):
         for name in os.listdir(builtin_root):
             directory = os.path.join(builtin_root, name)
-            if (os.path.isdir(directory)
-                    and all(os.path.isfile(os.path.join(directory, t)) for t in TARGETS)):
+            if os.path.isdir(directory) and (name in manifest["versions"] or
+                    all(os.path.isfile(os.path.join(directory, t)) for t in TARGETS)):
                 builtin_versions.append(name)
     builtin_versions.sort(key=version_key, reverse=True)
 
@@ -330,11 +348,62 @@ def _unsupported_install(info):
                    data={"install": info.as_dict()})
 
 
-def _version_guard(info, version, allow_mismatch):
+def _rollback_scripts(destinations, originals, modes, replaced, temps, details):
+    """逆序恢复本次操作前的脚本，回滚受阻时保留发生故障前的副本。"""
+    errors = []
+    for target in reversed(replaced):
+        dst = destinations[target]
+        try:
+            if target in originals:
+                _atomic_write(dst, originals[target], modes[target])
+            else:
+                os.unlink(dst)
+        except OSError as error:
+            errors.append(f"{target}: {error}")
+            if target in originals:
+                try:
+                    recovery = _write_temp(os.path.dirname(dst), "." + target + ".recovery-",
+                                           originals[target], modes[target])
+                    details.append(f"  已保留操作前的副本：{recovery}")
+                except OSError as save_error:
+                    errors.append(f"无法保存 {target} 的恢复副本：{save_error}")
+    for temp in temps.values():
+        try:
+            os.unlink(temp)
+        except OSError as cleanup_error:
+            details.append(f"  ⚠ 无法清理临时文件 {temp}：{cleanup_error}")
+    if errors:
+        details.append("  ⚠ 自动回滚未完成，请检查恢复副本和 .bak 备份：" + "；".join(errors))
+    elif replaced:
+        details.append("  ↩ 已回滚本次已替换的文件")
+    return bool(replaced) and not errors
+
+
+def _backup_records(appdir):
+    """合并规则引擎与整文件清单，只接收允许的脚本名，忽略清单中的文件路径。"""
+    recorded = {}
+    for filename in (RULES_MANIFEST_NAME, BACKUP_MANIFEST_NAME):
+        path = os.path.join(appdir, filename)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as handle:
+                manifest = json.load(handle)
+            if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+                raise ValueError("缺少文件记录")
+            for name in TARGETS + OPTIONAL_TARGETS:
+                if name in manifest["files"]:
+                    recorded[name] = manifest["files"][name]
+        except (OSError, ValueError) as error:
+            raise ValueError(f"无法确认备份清单中的文件：{path}（{error}）") from error
+    return recorded
+
+
+def _version_guard(info, version, allow_mismatch, allow_unknown=False):
     """返回 (ok, warnings, message)。版本未知或与选择不符默认拒绝。"""
     warnings = []
     if info.version is None:
-        if not allow_mismatch:
+        if not (allow_mismatch or allow_unknown):
             return False, warnings, (
                 "无法从 package.json 或 app-X.Y.Z 目录确认客户端版本。"
                 "请选择包含版本信息的目录，或确认风险后强制继续。")
@@ -349,10 +418,11 @@ def _version_guard(info, version, allow_mismatch):
     return True, warnings, ""
 
 
-def apply_version(appdir, version, log=print, allow_mismatch=False):
+def apply_version(appdir, version, log=print, allow_mismatch=False, allow_unknown=False):
     """把指定版本字典事务式应用到安装目录。
 
-    返回 ``OperationResult``（可用作布尔值）。只有两个文件都成功替换才算成功。
+    返回 ``OperationResult``（可用作布尔值）。所选版本与安装共有的可选脚本一起替换。
+    ``allow_unknown`` 仅确认无法识别的版本，已知版本不匹配时仍会拒绝。
     """
     info = inspect_install(appdir)
     details = [f"目标安装：{info.appdir or info.requested}"]
@@ -364,7 +434,7 @@ def apply_version(appdir, version, log=print, allow_mismatch=False):
         details.append("  ⚠ " + warning)
     if info.layout == "incomplete":
         details.append("✗ [错误] 安装目录缺少：" + "、".join(info.missing)
-                       + "；为保持两个文件一致，未写入任何文件")
+                       + "；未写入任何文件")
         return _result(False, "target_missing", "", details=details).emit(log)
     if not info.available:
         return _unsupported_install(info).emit(log)
@@ -372,7 +442,7 @@ def apply_version(appdir, version, log=print, allow_mismatch=False):
         return _result(False, "appdir_missing", "无法定位安装目录",
                        details=details).emit(log)
 
-    guard_ok, warnings, guard_message = _version_guard(info, version, allow_mismatch)
+    guard_ok, warnings, guard_message = _version_guard(info, version, allow_mismatch, allow_unknown)
     if not guard_ok:
         return _result(False, "version_mismatch", "✗ [错误] " + guard_message,
                        details=details, warnings=warnings).emit(log)
@@ -383,21 +453,33 @@ def apply_version(appdir, version, log=print, allow_mismatch=False):
         return _result(False, "dictionary_missing", "", details=details).emit(log)
     details.append(f"  · 字典来源：{source['source']} · {source['path']}")
 
+    source_data = {}
+    try:
+        for target in _dictionary_targets(source["path"]):
+            path = os.path.join(source["path"], target)
+            source_data[target] = _read_bytes(path)
+            if not source_data[target]:
+                raise OSError(f"{target} 为空文件")
+    except OSError as error:
+        details.append(f"✗ [错误] 字典缺少有效脚本：{error}")
+        return _result(False, "dictionary_incomplete", "", details=details).emit(log)
+
+    # 只信任内置目录清单中登记的脚本，校验将要写入的字节而非之后重新读取的文件。
+    if source["path"] == resource(os.path.join("dictionaries", version)):
+        manifest, _ = load_dictionary_manifest()
+        if not _verify_path_with_entry(source["path"], _manifest_entry(manifest, version), source_data):
+            details.append(f"✗ [错误] {version} 内置字典与清单不一致，未写入任何文件。")
+            return _result(False, "dictionary_mismatch", "", details=details).emit(log)
+
     destinations = {}
-    for target in TARGETS:
+    for target in source_data:
         dst = os.path.join(info.appdir, target)
         if not os.path.isfile(dst):
+            if target in OPTIONAL_TARGETS:
+                continue
             details.append(f"✗ [错误] 安装目录缺少 {target}，未写入任何文件")
             return _result(False, "target_missing", "", details=details).emit(log)
         destinations[target] = dst
-
-    source_paths = {}
-    for target in TARGETS:
-        path = os.path.join(source["path"], target)
-        if not os.path.isfile(path) or os.path.getsize(path) == 0:
-            details.append(f"✗ [错误] 字典缺少有效的 {target}")
-            return _result(False, "dictionary_incomplete", "", details=details).emit(log)
-        source_paths[target] = path
 
     originals, modes, original_hashes = {}, {}, {}
     try:
@@ -409,55 +491,63 @@ def apply_version(appdir, version, log=print, allow_mismatch=False):
         details.append(f"✗ [错误] 无法读取目标文件，已中止：{error}")
         return _result(False, "read_failed", "", details=details).emit(log)
 
-    backup_paths, created_backups = {}, []
+    backup_paths, backup_hashes, created_backups = {}, {}, []
     temps, replaced = {}, []
     started = time.time()
     try:
-        for target, dst in destinations.items():
-            backup = dst + ".bak"
+        recorded = _backup_records(info.appdir)
+    except ValueError as error:
+        return _result(False, "backup_invalid", f"✗ [错误] {error}", details=details).emit(log)
+    try:
+        # 重复汉化前验证首次备份，避免把已汉化的文件误存为原件或接受损坏的备份。
+        for target in dict.fromkeys((*recorded, *destinations)):
+            backup = os.path.join(info.appdir, target + ".bak")
             backup_paths[target] = backup
             if not os.path.isfile(backup):
+                if target in recorded:
+                    raise OSError(f"已登记的备份缺失：{backup}")
                 _atomic_write(backup, originals[target], modes[target])
                 created_backups.append(target)
                 details.append(f"  ✓ 已备份原文件 -> {backup}")
             else:
                 details.append(f"  · 保留已有备份 -> {backup}")
-        for target in TARGETS:
+            if not os.path.getsize(backup):
+                raise OSError(f"备份为空：{backup}")
+            backup_hashes[target] = sha256_file(backup)
+            record = recorded.get(target)
+            expected = record.get("backup_sha256") if isinstance(record, dict) else None
+            if target in created_backups:
+                expected = original_hashes[target]
+            if expected and backup_hashes[target] != expected:
+                raise OSError(f"备份散列不一致：{backup}")
+        for target in destinations:
             temps[target] = _write_temp(
                 info.appdir, "." + target + ".zh-new-",
-                _read_bytes(source_paths[target]), modes[target])
+                source_data[target], modes[target])
         # 暂存期间若目标被其他程序改动，拒绝覆盖。
         for target, dst in destinations.items():
             if sha256_file(dst) != original_hashes[target]:
                 raise RuntimeError(f"{target} 在应用过程中被其他程序修改，已中止。")
-        for target in TARGETS:
+        for target in destinations:
             os.replace(temps[target], destinations[target])
             temps.pop(target, None)
             replaced.append(target)
-        for target in TARGETS:
-            if sha256_file(destinations[target]) != sha256_file(source_paths[target]):
+        for target in destinations:
+            if sha256_file(destinations[target]) != _sha256_bytes(source_data[target]):
                 raise RuntimeError(f"{target} 写入后散列不一致。")
     except BaseException as error:
-        rollback_errors = []
-        for target in replaced:
-            try:
-                _atomic_write(destinations[target], originals[target], modes[target])
-            except OSError as restore_error:
-                rollback_errors.append(f"{target}: {restore_error}")
-        for temp in temps.values():
-            try:
-                os.unlink(temp)
-            except OSError:
-                pass
-        if replaced:
-            details.append("  ↩ 已回滚本次已替换的文件")
+        rolled_back = _rollback_scripts(destinations, originals, modes, replaced, temps, details)
+        if not replaced or rolled_back:
+            for target in created_backups:
+                try:
+                    os.unlink(backup_paths[target])
+                except OSError as cleanup_error:
+                    details.append(f"  ⚠ 无法清理本次创建的备份：{cleanup_error}")
         details.append(f"✗ [错误] 应用失败：{error}")
-        if rollback_errors:
-            details.append("  ⚠ 自动回滚未完成，请用 .bak 手动恢复：" + "; ".join(rollback_errors))
         return _result(False, "apply_failed", "", details=details, warnings=warnings,
-                       data={"rolled_back": bool(replaced) and not rollback_errors}).emit(log)
+                       data={"rolled_back": rolled_back}).emit(log)
 
-    for target in TARGETS:
+    for target in destinations:
         details.append(f"  ✓ 已应用 {version} 的 {target}")
     backup_manifest = {
         "schema": 1,
@@ -469,16 +559,19 @@ def apply_version(appdir, version, log=print, allow_mismatch=False):
         "portable": info.portable,
         "files": {
             target: {
-                "patched_sha256": sha256_file(destinations[target]),
+                "patched_sha256": _sha256_bytes(source_data[target]),
                 "current_before_sha256": original_hashes[target],
                 "backup_path": backup_paths[target],
-                "backup_sha256": sha256_file(backup_paths[target])
-                if os.path.isfile(backup_paths[target]) else None,
+                "backup_sha256": backup_hashes[target],
                 "backup_created": target in created_backups,
             }
-            for target in TARGETS
+            for target in destinations
         },
     }
+    # 切换到只含主脚本的本地字典时，已汉化的可选模块仍需要原备份散列。
+    for target, record in recorded.items():
+        if target not in destinations and isinstance(record, dict):
+            backup_manifest["files"][target] = {**record, "backup_created": False}
     manifest_path = os.path.join(info.appdir, BACKUP_MANIFEST_NAME)
     try:
         _atomic_write(manifest_path,
@@ -497,14 +590,23 @@ def apply_version(appdir, version, log=print, allow_mismatch=False):
 
 
 def restore(appdir, log=print):
-    """从 .bak 事务式还原两个文件。只有全部必需文件还原成功才算成功。"""
+    """从 .bak 整组还原，并保留对只有双文件备份的旧版和 .zh 引擎的兼容。"""
     info = inspect_install(appdir)
     details = [f"目标安装：{info.appdir or info.requested}"]
-    if not info.available:
+    if info.version_conflict or info.layout not in ("unpacked", "incomplete"):
         return _unsupported_install(info).emit(log)
     if not info.appdir:
         return _result(False, "appdir_missing", "无法定位安装目录", details=details).emit(log)
-    destinations = {target: os.path.join(info.appdir, target) for target in TARGETS}
+    manifest_path = os.path.join(info.appdir, BACKUP_MANIFEST_NAME)
+    rules_path = os.path.join(info.appdir, RULES_MANIFEST_NAME)
+    try:
+        recorded = _backup_records(info.appdir)
+    except ValueError as error:
+        return _result(False, "backup_invalid", f"✗ [错误] {error}", details=details).emit(log)
+    # 只从固定白名单选取文件；清单中的绝对路径不参与文件操作。
+    targets = TARGETS + tuple(name for name in OPTIONAL_TARGETS
+                              if name in recorded or os.path.isfile(os.path.join(info.appdir, name + ".bak")))
+    destinations = {target: os.path.join(info.appdir, target) for target in targets}
     backups, missing = {}, []
     for target, dst in destinations.items():
         backup = dst + ".bak"
@@ -516,54 +618,49 @@ def restore(appdir, log=print):
         details.append("· 未找到 .bak 备份，可能已是英文原版")
         return _result(False, "no_backup", "", details=details).emit(log)
     if missing:
-        details.append("⚠ 缺少备份：" + "、".join(missing) + "；为保持两个文件一致，未执行还原")
+        details.append("⚠ 缺少备份：" + "、".join(missing) + "；未执行还原")
         return _result(False, "backup_incomplete", "", details=details).emit(log)
 
-    originals, modes, temps, replaced = {}, {}, {}, []
+    originals, modes, temps, replaced, backup_hashes = {}, {}, {}, [], {}
     try:
-        for target in TARGETS:
-            dst = destinations[target]
-            originals[target] = _read_bytes(dst) if os.path.isfile(dst) else b""
-            modes[target] = os.stat(dst).st_mode if os.path.isfile(dst) else 0o666
+        for target, dst in destinations.items():
+            if os.path.isfile(dst):
+                originals[target] = _read_bytes(dst)
+            modes[target] = os.stat(dst if target in originals else backups[target]).st_mode
+            data = _read_bytes(backups[target])
+            backup_hashes[target] = _sha256_bytes(data)
+            record = recorded.get(target)
+            expected = record.get("backup_sha256") if isinstance(record, dict) else None
+            if not data or (expected and expected != backup_hashes[target]):
+                raise RuntimeError(f"{target} 的备份为空或与清单中的散列不一致。")
             temps[target] = _write_temp(
                 info.appdir, "." + target + ".restore-",
-                _read_bytes(backups[target]), modes[target])
-        for target in TARGETS:
+                data, modes[target])
+        for target in targets:
             os.replace(temps[target], destinations[target])
             temps.pop(target, None)
             replaced.append(target)
-        for target in TARGETS:
-            if sha256_file(destinations[target]) != sha256_file(backups[target]):
+        for target in targets:
+            if sha256_file(destinations[target]) != backup_hashes[target]:
                 raise RuntimeError(f"{target} 还原后散列不一致。")
     except BaseException as error:
-        rollback_errors = []
-        for target in replaced:
-            if originals[target]:
-                try:
-                    _atomic_write(destinations[target], originals[target], modes[target])
-                except OSError as restore_error:
-                    rollback_errors.append(f"{target}: {restore_error}")
-        for temp in temps.values():
-            try:
-                os.unlink(temp)
-            except OSError:
-                pass
+        rolled_back = _rollback_scripts(destinations, originals, modes, replaced, temps, details)
         details.append(f"✗ [错误] 还原失败：{error}")
-        if rollback_errors:
-            details.append("  ⚠ 回滚未完成：" + "; ".join(rollback_errors))
-        return _result(False, "restore_failed", "", details=details).emit(log)
+        return _result(False, "restore_failed", "", details=details,
+                       data={"rolled_back": rolled_back}).emit(log)
 
-    for target in TARGETS:
+    for target in targets:
         try:
             os.remove(backups[target])
         except OSError as error:
             details.append(f"  ⚠ 无法删除备份 {backups[target]}：{error}")
         details.append(f"  ✓ 已还原 {target}")
-    manifest_path = os.path.join(info.appdir, BACKUP_MANIFEST_NAME)
-    if os.path.isfile(manifest_path):
+    for path in (manifest_path, rules_path):
+        if not os.path.isfile(path):
+            continue
         try:
-            os.remove(manifest_path)
-            details.append("  ✓ 已清除备份清单")
+            os.remove(path)
+            details.append(f"  ✓ 已清除清单 {os.path.basename(path)}")
         except OSError as error:
             details.append(f"  ⚠ 无法删除备份清单：{error}")
     details.append("=== 还原完成 ===")
@@ -758,7 +855,8 @@ def import_local_dictionary(source, version=None, log=print):
 
     details = [f"导入来源：{resolved}", f"目标版本：{inferred}"]
     warnings = []
-    for name in TARGETS:
+    targets = _dictionary_targets(resolved)
+    for name in targets:
         if not _looks_like_javascript(os.path.join(resolved, name)):
             warnings.append(f"{name} 看起来不是有效的 UTF-8 JavaScript 文件，已标记为未验证")
     try:
@@ -771,7 +869,7 @@ def import_local_dictionary(source, version=None, log=print):
     backups = []
     try:
         hashes = {}
-        for name in TARGETS:
+        for name in targets:
             src = os.path.join(resolved, name)
             dst = os.path.join(staging, name)
             shutil.copy2(src, dst)
@@ -814,9 +912,7 @@ def import_local_dictionary(source, version=None, log=print):
             shutil.rmtree(staging, ignore_errors=True)
 
     details.append(f"  ✓ 已导入到 {target}")
-    details.append(
-        f"  · main.js {hashes['main.js']['size']:,} 字节 · "
-        f"renderer.js {hashes['renderer.js']['size']:,} 字节")
+    details.append("  · " + " · ".join(f"{name} {hashes[name]['size']:,} 字节" for name in targets))
     if warnings:
         details.append("  ⚠ 本地字典未做语法级验证，使用前请确认来源可信")
     details.append(f"=== 导入完成（版本 {inferred}），已在版本列表中生效 ===")

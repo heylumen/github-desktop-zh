@@ -4,16 +4,18 @@
 
 检查项：
 1. 内置字典上限来自 product_meta，且 main.js / renderer.js 成对、与仓库最新版本一致；
-2. 字典清单 ``dictionaries/manifest.json`` 已打包；
+2. 字典清单与仓库一致，每个内置版本的所有脚本都与清单的文件名、散列和大小一致；
 3. 窗口图标 ``assets/icon.ico`` 已打包；
 4. 顶层入口 ``app`` 的字节码中编译进了预期版本号。
 
 用法：
-    python scripts/verify_archive.py gui/dist/github-desktop-zh-1.0.3.exe
+    python scripts/verify_archive.py gui/dist/github-desktop-zh-1.0.4.exe
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import marshal
 from pathlib import Path
 import re
@@ -21,9 +23,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "gui"))
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_dictionary_manifest import OPTIONAL_TARGETS, TARGETS  # noqa: E402
 from product_meta import BUNDLED_DICTIONARY_LIMIT  # noqa: E402
 
-TARGETS = ("main.js", "renderer.js")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
 
@@ -40,6 +43,37 @@ def expected_versions():
             versions.append(directory.name)
     versions.sort(key=version_key, reverse=True)
     return versions[:BUNDLED_DICTIONARY_LIMIT]
+
+
+def check_dictionary_files(archive, versions):
+    """按仓库清单核验归档中的实际脚本，防止可选文件漏打包或混入其他分块。"""
+    names = {name.replace("\\", "/"): name for name in archive.toc}
+    manifest_path = "dictionaries/manifest.json"
+    if manifest_path not in names:
+        return ["归档缺少字典清单"]
+    expected = json.loads((ROOT / manifest_path).read_bytes())
+    bundled = json.loads(archive.extract(names[manifest_path]))
+    failures = []
+    # 时间戳可随重新生成而变化，实际校验依据必须与仓库一致。
+    if not isinstance(bundled, dict) or any(bundled.get(k) != expected[k] for k in ("schema", "targets", "versions")):
+        failures.append("归档中的字典清单与仓库不一致")
+    scripts = {p for p in names if p.startswith("dictionaries/") and p.lower().endswith(".js")}
+    for version in versions:
+        files = expected["versions"][version]["files"]
+        if not set(TARGETS) <= files.keys() <= set(TARGETS + OPTIONAL_TARGETS):
+            failures.append(f"{version}: 清单中的脚本列表不符合要求")
+            continue
+        for target, info in files.items():
+            name = f"dictionaries/{version}/{target}"
+            if name not in scripts:
+                failures.append(f"归档缺少 {name}")
+                continue
+            scripts.remove(name)
+            data = archive.extract(names[name])
+            if len(data) != info["size"] or hashlib.sha256(data).hexdigest() != info["sha256"]:
+                failures.append(f"{name}: 归档文件大小或散列不一致")
+    failures.extend(f"归档含未登记脚本 {name}" for name in sorted(scripts))
+    return failures
 
 
 def main(argv=None):
@@ -75,8 +109,17 @@ def main(argv=None):
 
     checks.append(("字典 main/renderer 成对", set(dict_mains) == set(dict_renderers)))
     checks.append((f"内置字典恰为最新 {BUNDLED_DICTIONARY_LIMIT} 版", sorted(dict_mains) == sorted(want)))
-    checks.append(("字典清单已打包", "dictionaries/manifest.json" in normalized))
+    try:
+        failures = check_dictionary_files(archive, want)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        failures = [f"无法读取字典清单或脚本：{error}"]
+    for failure in failures:
+        print(f"[错误] {failure}", file=sys.stderr)
+    checks.append(("字典清单及全部内置脚本的文件名、大小和散列一致", not failures))
     checks.append(("窗口图标已打包", "assets/icon.ico" in normalized))
+    filenames = {Path(p).name.lower() for p in normalized}
+    checks.append(("贡献者目录的 Qt 网络模块、HTTPS 和头像解码插件已打包",
+                   {"qt6network.dll", "qtnetwork.pyd", "qschannelbackend.dll", "qjpeg.dll"} <= filenames))
     checks.append(("顶层 app 入口存在", "app" in archive.toc))
 
     version_constants = set()

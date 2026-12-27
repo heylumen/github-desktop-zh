@@ -17,23 +17,29 @@ import re
 from typing import Iterable
 
 TARGETS = ("main.js", "renderer.js")
+OPTIONAL_TARGETS = ("crash.js", "429.js")
 APP_DIR_NAME = "app"
 RESOURCES_DIR_NAME = "resources"
 BACKUP_MANIFEST_NAME = ".github-desktop-zh-backup.json"
 
-_APP_PATH_VERSION = re.compile(r"app-(\d+\.\d+\.\d+)", re.IGNORECASE)
-_VERSION_TEXT = re.compile(r"(\d+\.\d+\.\d+)")
-_SEMVER = re.compile(r"^\d+(?:\.\d+){1,3}$")
+_VERSION_TEXT = r"\d+(?:\.\d+){1,3}(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?"
+_APP_PATH_VERSION = re.compile(r"app-(" + _VERSION_TEXT + r")", re.IGNORECASE)
+_SEMVER = re.compile(_VERSION_TEXT)
 
 
 def version_key(version):
-    """版本排序键：逐段数字比较；无数字的名字排在最后。"""
-    nums = [int(x) for x in re.findall(r"\d+", str(version or ""))]
-    return (1, nums) if nums else (0, [])
+    """逐段数字比较，同号正式版排在预发布版之前。"""
+    value = str(version or "")
+    if not _SEMVER.fullmatch(value):
+        return (0, value)
+    release, _, prerelease = value.split("+", 1)[0].partition("-")
+    parts = tuple((0, int(x)) if x.isdigit() else (1, x)
+                  for x in re.findall(r"\d+|[A-Za-z-]+", prerelease))
+    return (1, tuple(map(int, release.split("."))), not prerelease, parts)
 
 
 def is_version_name(value):
-    return bool(_SEMVER.match(str(value or "").strip()))
+    return bool(_SEMVER.fullmatch(str(value or "").strip()))
 
 
 def expand_path(path):
@@ -64,23 +70,27 @@ def _candidate_appdirs(path):
     candidates = []
     p = path
     if os.path.isfile(p):
-        if os.path.basename(p).lower() in TARGETS:
-            p = os.path.dirname(p)
-        else:
-            p = os.path.dirname(p)
+        p = os.path.dirname(p)
     if _looks_like_appdir(p):
-        candidates.append(p)
+        return [p]
     cur = p
     for _ in range(3):
         if not cur:
             break
-        candidates.append(os.path.join(cur, RESOURCES_DIR_NAME, APP_DIR_NAME))
-        candidates.append(os.path.join(cur, APP_DIR_NAME))
+        # 显式选择的版本或便携版优先，不能悄悄改选另一个安装。
+        for direct in (os.path.join(cur, RESOURCES_DIR_NAME, APP_DIR_NAME),
+                       os.path.join(cur, APP_DIR_NAME)):
+            if _looks_like_appdir(direct):
+                return [direct]
+        if _APP_PATH_VERSION.fullmatch(os.path.basename(cur)):
+            break
         # 官方 Squirrel 部署根：<deploy>/app-X.Y.Z/resources/app
         try:
-            candidates.extend(glob.glob(os.path.join(cur, "app-*", RESOURCES_DIR_NAME, APP_DIR_NAME)))
+            candidates.extend(glob.glob(os.path.join(glob.escape(cur), "app-*", RESOURCES_DIR_NAME, APP_DIR_NAME)))
         except OSError:
             pass
+        if candidates:
+            break
         parent = os.path.dirname(cur)
         if parent == cur:
             break
@@ -101,10 +111,12 @@ def _read_package(appdir):
     if not os.path.isfile(package_path):
         return None, None, None
     try:
-        with open(package_path, encoding="utf-8") as handle:
+        with open(package_path, encoding="utf-8-sig") as handle:
             data = json.load(handle)
     except (OSError, ValueError) as error:
         return None, package_path, f"无法读取 package.json：{error}"
+    if not isinstance(data, dict):
+        return None, package_path, "package.json 不是有效的对象"
     version = str(data.get("version") or "").strip() or None
     return data, package_path, None if version else "package.json 缺少 version 字段"
 
@@ -132,12 +144,17 @@ class InstallInfo:
     warnings: tuple[str, ...] = ()
 
     @property
+    def version_conflict(self) -> bool:
+        """目录版本与应用元数据同时存在但不相符。"""
+        return bool(self.path_version and self.package_version and self.path_version != self.package_version)
+
+    @property
     def available(self) -> bool:
-        return self.layout == "unpacked"
+        return self.layout == "unpacked" and not self.version_conflict
 
     @property
     def usable(self) -> bool:
-        return self.layout in ("unpacked",)
+        return self.available
 
     def as_dict(self):
         return {
@@ -150,6 +167,7 @@ class InstallInfo:
             "version_source": self.version_source,
             "package_version": self.package_version,
             "path_version": self.path_version,
+            "version_conflict": self.version_conflict,
             "files": dict(self.files),
             "missing": list(self.missing),
             "update_exe": self.update_exe,
@@ -206,7 +224,11 @@ def inspect_install(path):
             errors=("未找到 GitHub Desktop 的 resources/app 目录。",),
         )
 
-    appdir = candidates[0]
+    return max((_inspect_appdir(requested, appdir) for appdir in candidates),
+               key=lambda info: (info.available, version_key(info.version), info.appdir or ""))
+
+
+def _inspect_appdir(requested, appdir):
     resources_dir = os.path.dirname(appdir)
     deploy_root = os.path.dirname(os.path.dirname(resources_dir))
     package, package_path, package_error = _read_package(appdir)
@@ -214,18 +236,24 @@ def inspect_install(path):
     if package:
         raw = str(package.get("version") or "").strip()
         if raw:
-            match = _VERSION_TEXT.search(raw)
-            package_version = match.group(1) if match else raw
+            package_version = raw[1:] if raw.startswith("v") and is_version_name(raw[1:]) else raw
 
     path_version = None
-    match = _APP_PATH_VERSION.search(requested) or _APP_PATH_VERSION.search(appdir)
+    match = _APP_PATH_VERSION.fullmatch(os.path.basename(os.path.dirname(resources_dir)))
     if match:
         path_version = match.group(1)
 
-    files = tuple((name, os.path.join(appdir, name)) for name in TARGETS
-                  if os.path.isfile(os.path.join(appdir, name)))
-    missing = tuple(name for name in TARGETS
-                    if not os.path.isfile(os.path.join(appdir, name)))
+    files = []
+    missing = []
+    for name in TARGETS:
+        filename = os.path.join(appdir, name)
+        try:
+            if os.path.isfile(filename) and os.path.getsize(filename) > 0:
+                files.append((name, filename))
+                continue
+        except OSError:
+            pass
+        missing.append(name)
     asar_path = os.path.join(resources_dir, "app.asar")
     has_asar = os.path.isfile(asar_path)
     if not missing:
@@ -245,8 +273,9 @@ def inspect_install(path):
     elif layout == "incomplete":
         errors.append("安装目录缺少：" + "、".join(missing))
     if package_version and path_version and package_version != path_version:
-        warnings.append(
-            f"package.json 版本 {package_version} 与路径版本 {path_version} 不一致，以 package.json 为准。")
+        message = f"package.json 版本 {package_version} 与路径版本 {path_version} 不一致，已停止汉化。"
+        warnings.append(message)
+        errors.append(message)
 
     update_exe = None
     canonical = os.path.join(deploy_root, "Update.exe")
@@ -263,8 +292,8 @@ def inspect_install(path):
         version_source=version_source,
         package_version=package_version,
         path_version=path_version,
-        files=files,
-        missing=missing,
+        files=tuple(files),
+        missing=tuple(missing),
         update_exe=update_exe,
         portable=_is_portable(deploy_root),
         asar_path=asar_path if has_asar else None,
@@ -278,7 +307,7 @@ def _default_install_dirs():
     base = default_install_base()
     if not base or not os.path.isdir(base):
         return []
-    dirs = glob.glob(os.path.join(base, "app-*", "resources", "app"))
+    dirs = glob.glob(os.path.join(glob.escape(base), "app-*", "resources", "app"))
     # 官方安装器升级后可能保留旧版本目录，统一交给排序处理。
     return [d for d in dirs if os.path.isdir(d)]
 
@@ -317,9 +346,20 @@ def latest_sibling_appdir(path):
     旧路径随即失效。
     """
     info = inspect_install(path)
-    if not info.deploy_root or not os.path.isdir(info.deploy_root):
+    root = info.deploy_root
+    if not root:
+        # Squirrel 有时先移除旧目录，仍可从原来的完整路径找回部署根。
+        resources, app = os.path.split(info.requested)
+        version_dir, folder = os.path.split(resources)
+        if (app.lower() == APP_DIR_NAME and folder.lower() == RESOURCES_DIR_NAME
+                and _APP_PATH_VERSION.fullmatch(os.path.basename(version_dir))):
+            root = os.path.dirname(version_dir)
+    elif not info.path_version:
+        # 便携版没有 app-X.Y.Z 层级，不扫描相邻的其他软件。
         return None
-    candidates = glob.glob(os.path.join(info.deploy_root, "app-*", "resources", "app"))
+    if not root or not os.path.isdir(root):
+        return None
+    candidates = glob.glob(os.path.join(glob.escape(root), "app-*", "resources", "app"))
     installs = []
     for candidate in candidates:
         current = inspect_install(candidate)

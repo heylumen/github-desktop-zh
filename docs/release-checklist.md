@@ -11,21 +11,9 @@
 - [ ] `README.md` 的当前版本、支持范围、构建命令与截图已更新
 - [ ] 工作树已提交（`build-info.json` 的 `dirty` 应为 `false`）
 
-## 2. 验证
+## 2. 线上验证
 
-```bash
-python scripts/build_dictionary_manifest.py --check
-python scripts/check_dictionaries.py
-python scripts/check_privacy.py
-python scripts/check_self_methods.py
-python scripts/check_consistency.py
-python scripts/check_contrast.py
-python -m pyright
-python -m ruff check .
-python -m coverage run --source=gui -m unittest discover -s tests -v
-python -m coverage report --fail-under=68
-python scripts/check_visual.py
-```
+查看发布提交对应的 [GitHub Actions](../.github/workflows/ci.yml) 结果。
 
 - [ ] 所有测试通过，且没有 Node 相关 skip
 - [ ] 覆盖率 ≥ 68%，截图回归通过，隐私/类型/死代码门禁通过
@@ -34,23 +22,7 @@ python scripts/check_visual.py
 
 ## 3. 构建与产物
 
-```bat
-cd gui
-build.bat
-```
-
-或手动：
-
-```bash
-python -m PyInstaller --clean --noconfirm --distpath gui/dist --workpath gui/build github-desktop-zh-X.Y.Z.spec
-python scripts/verify_archive.py gui/dist/github-desktop-zh-X.Y.Z.exe --version X.Y.Z
-python scripts/smoke_exe.py gui/dist/github-desktop-zh-X.Y.Z.exe
-python scripts/build_release.py --exe gui/dist/github-desktop-zh-X.Y.Z.exe
-python scripts/check_consistency.py
-python scripts/check_release.py --require-tag --exe gui/dist/github-desktop-zh-X.Y.Z.exe
-```
-
-> `check_release --require-tag` 必须在创建并检出 tag `vX.Y.Z` 后执行；tag 必须指向当前 HEAD。
+版本标签触发 [release-gate](../.github/workflows/release-gate.yml)，复用完整 CI，并检查当前提交的标签、工作树和发布散列。
 
 - [ ] 归档校验通过：内置字典数量与 `product_meta` 一致、manifest、图标、入口、应用版本唯一
 - [ ] EXE 无头自检通过：四页、版本选择器、About、Copilot、导入入口、窗口 chrome

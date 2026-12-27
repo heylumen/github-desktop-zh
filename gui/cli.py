@@ -8,7 +8,7 @@
 用法示例：
   python gui/cli.py locate
   python gui/cli.py versions
-  python gui/cli.py apply --version 3.6.10
+  python gui/cli.py apply --version 4.0.1
   python gui/cli.py apply --path "D:\\Portable\\GitHubDesktop"
   python gui/cli.py restore
   python gui/cli.py update --status
@@ -87,7 +87,7 @@ def cmd_apply(args):
     appdir = _resolve_path(args.path)
     if not appdir:
         return 2
-    version = _resolve_version(args.version)
+    version = _resolve_version(args.version or zhcore.detect_version(appdir))
     if not version:
         return 2
     result = zhcore.apply_version(
@@ -189,7 +189,7 @@ def build_parser():
 
     apply = sub.add_parser("apply", help="应用指定版本的汉化")
     apply.add_argument("--path", help="客户端 EXE / 根目录 / resources/app")
-    apply.add_argument("--version", default=None, help="汉化版本号（缺省用最新版本）")
+    apply.add_argument("--version", default=None, help="汉化版本号（默认匹配检测到的客户端版本）")
     apply.add_argument("--allow-mismatch", action="store_true",
                        help="客户端版本未知或与所选不一致时仍允许写入（危险）")
     apply.set_defaults(func=cmd_apply)

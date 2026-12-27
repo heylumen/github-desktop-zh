@@ -1,51 +1,30 @@
 # 质量门禁（开发者 + 用户视角）
 
-本文件是门禁的单一入口。CI 执行完整命令集；`gui/build.bat` 执行字典/隐私/一致性/对比度/截图/构建/归档检查；pyright、ruff 与覆盖率由 CI 或本地手动执行。
+自动测试和构建验证统一由 [GitHub Actions](../.github/workflows/ci.yml) 执行。日常本地打包使用 `gui/build.bat`，不触发测试。
 
 ## 1. 分层
 
 | 层级 | 何时 | 目标 |
 |---|---|---|
-| L0 本地 | 提交前 | 语法/静态/单测，快速反馈 |
-| L1 PR/推送 | 每次 push/PR | 代码、状态、文档、构建、打包冒烟 |
+| L0 本地 | 按需 | 准备依赖和打包 |
+| L1 PR/推送 | main、codex/**、PR 或手动触发 | 代码、状态、文档、构建、打包冒烟 |
 | L2 发布 | tag/Release | 清洁工作树、tag、哈希、发布元数据 |
 | L3 人工 | 发版前/夜间 | 真实客户端、Win10/Win11、高对比度、Snap |
 
-## 2. 可执行命令
+## 2. 线上运行方式
 
-```bash
-# 代码与事实源
-python scripts/check_privacy.py
-python scripts/check_self_methods.py
-python scripts/check_consistency.py
-python scripts/check_contrast.py
-pyright
-ruff check .
-
-# 逻辑 + 覆盖率（当前基线 69.5%，阈值 68%）
-python -m coverage run --source=gui -m unittest discover -s tests -v
-python -m coverage report --fail-under=68
-
-# 截图回归（light/dark × 首页/About）
-python scripts/check_visual.py
-
-# 打包
-python -m PyInstaller --clean --noconfirm --distpath gui/dist --workpath gui/build github-desktop-zh-1.0.3.spec
-python scripts/verify_archive.py gui/dist/github-desktop-zh-1.0.3.exe --version 1.0.3
-python scripts/smoke_exe.py gui/dist/github-desktop-zh-1.0.3.exe
-python scripts/build_release.py --exe gui/dist/github-desktop-zh-1.0.3.exe
-python scripts/check_consistency.py
-
-# 仅发布/tag
-python scripts/check_release.py --require-tag --exe gui/dist/github-desktop-zh-1.0.3.exe
-```
+1. 推送到 `main` 或 `codex/**` 分支、提交拉取请求，或在 Actions 中手动运行 **ci**。
+2. Windows 运行器校验字典、源码和界面规范。按锁定散列缓存官方 Windows x64 完整包，缺失时下载并验证。使用 Acorn 8.15.0 核对 3.6.10 的两个历史脚本以及后续六版的全部脚本与来源清单。
+3. 在线运行全部测试与截图回归，通过后构建 EXE，校验归档、HTTPS 插件、头像解码及无头自检。下载构建产物可查看 EXE、SHA256SUMS、构建信息和许可证。
+4. 推送版本标签时，[发布工作流](../.github/workflows/release-gate.yml) 复用同一套检查，另行校验标签、工作树和产物散列。流程不创建 GitHub Release。
 
 ## 3. 当前覆盖
 
 - 单一事实源：`gui/product_meta.py` → spec/build_release/verify_archive/app。
 - 版本选择器状态：0/1/2/3/4 个版本、chips/combo、busy（`test_app_main.py`）。
-- 覆盖率：`coverage` 总覆盖率基线 69.5%，门禁 68%（`gui/cli.py` 子进程路径暂未计入）。
+- 覆盖率：`coverage` 总覆盖率门禁 68%（`gui/cli.py` 子进程路径暂未计入）。
 - 截图：`tests/visual/baseline/` 4 张（light/dark × 首页/About），像素差异阈值 2%。
+- 贡献者目录使用离线模拟验证刷新、分页、头像、失败重试与断网回退，不依赖线上名单。
 - 打包态：四页、About、版本选择器、窗口 chrome（`--self-test` + `smoke_exe`）。
 - 属性/方法：`check_self_methods.py`，防止 `self._missing()`。
 - 对比度：`check_contrast.py`，11–13px 可读文字低于 4.5:1 失败。

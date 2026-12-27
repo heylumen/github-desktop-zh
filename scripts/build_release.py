@@ -3,7 +3,7 @@
 """为发布产物生成 SHA-256 清单与构建信息（不执行发布）。
 
 用法：
-    python scripts/build_release.py --exe gui/dist/github-desktop-zh-1.0.3.exe
+    python scripts/build_release.py --exe gui/dist/github-desktop-zh-1.0.4.exe
 """
 from __future__ import annotations
 

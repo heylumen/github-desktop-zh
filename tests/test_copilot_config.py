@@ -243,11 +243,12 @@ class CopilotConfigTests(unittest.TestCase):
         backups = list(self.path.parent.glob("copilot-instructions.md.bak-*"))
         self.assertEqual(len(backups), config.MAX_BACKUPS)
 
-    def test_default_prompt_has_single_consistent_output_format(self):
+    def test_default_prompt_preserves_chinese_commit_instructions(self):
         prompt = config.DEFAULT_COMMIT_INSTRUCTIONS
         self.assertIn("<type>: <描述>", prompt)
-        self.assertNotIn("不要输出列表", prompt)
-        self.assertIn("最多 4 条", prompt)
+        self.assertIn("只允许使用以下类型:feat、fix、docs、refactor、perf、dx、workflow、types、wip、test、build、ci、chore、deps、release。", prompt)
+        self.assertIn("不要输出列表，只输出最终的commit message。", prompt)
+        self.assertIn("用序号的方式说明改动内容，每条要换行。", prompt)
 
 
 if __name__ == "__main__":

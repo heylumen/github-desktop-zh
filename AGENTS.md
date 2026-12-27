@@ -4,7 +4,7 @@
 
 ## 项目是什么
 
-Windows 专用的 GitHub Desktop 中文本地化工具：单文件 EXE（PySide6 + PyInstaller），按版本整文件替换 `main.js` / `renderer.js`，支持官方安装与便携版、事务式备份/回滚、版本强匹配、字典导入与 Copilot 全局提交提示词。
+Windows 专用的 GitHub Desktop 中文本地化工具：单文件 EXE（PySide6 + PyInstaller），按版本替换 `main.js`、`renderer.js` 及适用的 `crash.js`、`429.js`，支持官方安装与便携版、事务式备份/回滚、版本强匹配、字典导入与 Copilot 全局提交提示词。
 
 ## 目录与职责
 
@@ -13,45 +13,30 @@ Windows 专用的 GitHub Desktop 中文本地化工具：单文件 EXE（PySide6
 | `gui/app.py` | 唯一 GUI 入口；页面构建与协调层（主题实现位于 `theme.py`） |
 | `gui/theme.py` | 明暗 QSS、高对比度检测 |
 | `gui/widgets.py` | 自绘图标、胶囊开关、无边框标题栏与缩放边缘 |
+| `gui/contributors.py`、`gui/contributor_panel.py` | GitHub 公开贡献者目录与头像 |
 | `gui/zhcore.py` | 核心业务：安装/版本、事务汉化、还原、更新器状态、字典校验/导入 |
 | `gui/cli.py` | 命令行版，复用 `zhcore`；退出码 0/1/2 |
 | `gui/copilot_config.py` | Copilot 全局指令的受管区块、原子写、备份与冲突检测 |
 | `gui/diagnostics.py` | 本地滚动诊断日志 |
 | `zhpaths.py` | 安装发现/归一化/版本识别（GUI、CLI、zhtool 共用） |
 | `zhtool.py` | `.zh` 词典引擎；`apply/scan/merge/verify/watch`，并供 3.6.10 生成脚本复用 |
-| `dictionaries/` | 22 个版本 + `manifest.json` 散列清单 |
+| `dictionaries/` | 28 个版本 + `manifest.json` 散列清单 |
 | `scripts/` | 字典清单/语法、隐私/self/一致性/对比度/截图/发布门禁、3.6.10 生成、AST 校验、归档核验、EXE 自检、发布散列 |
 | `tests/` | 单元、GUI offscreen、CLI、旧引擎、AST 负面夹具 |
 
-## 常用命令
+## 构建与测试
 
-```bash
-# 测试（需要项目 venv；GUI 用例在 offscreen 下运行）
-gui/build_env/Scripts/python.exe -m unittest discover -s tests -v
-
-# AST 校验器依赖 Acorn 8.15.0
-npm install --prefix .work/js-parser --no-save acorn@8.15.0
-GDF_REQUIRE_NODE=1 python -m unittest discover -s tests -v
-
-# 字典清单与 JS 语法
-python scripts/build_dictionary_manifest.py --check
-python scripts/check_dictionaries.py
-
-# 构建单文件 EXE（Python 3.10–3.13）
-cd gui && build.bat
-
-# 打包后无头自检（验证四页、版本选择器、About、Copilot、导入入口、窗口 chrome）
-python scripts/smoke_exe.py gui/dist/github-desktop-zh-1.0.3.exe
-```
-
-CI（`.github/workflows/ci.yml`）执行：依赖安装 → 字典检查 → 隐私/self/一致性/对比度 → pyright/ruff → 覆盖率测试 → 截图回归 → 构建 → 归档核验/EXE 自检 → 生成 `SHA256SUMS.txt` / `build-info.json` / `licenses/`。**Node 相关测试在 CI 中禁止跳过。**
+- 本地需要构建单文件 EXE 时，在 `gui` 目录运行 `build.bat`。
+- 日常测试交给 [GitHub Actions](.github/workflows/ci.yml)。推送到 `main` 或 `codex/**` 分支、提交拉取请求或手动触发后查看结果。
+- CI 使用 Python 3.13、Node.js 22 和 Acorn 8.15.0，获取并验证官方 Windows x64 完整包。Node 和各版本原包测试不得跳过。
+- 版本标签通过 [release-gate.yml](.github/workflows/release-gate.yml) 复用 CI，并另外核对标签、工作树及发布散列。
 
 ## 不可破坏的约束
 
-1. **不做网络请求**：工具本身离线；仅用户点击固定链接时才交给浏览器。
+1. **联网范围**　仅在用户打开「关于」页、刷新或翻页时向 GitHub 请求公开贡献者和头像。启动、汉化、还原、导入和 Copilot 编辑保持离线，链接由用户点击后交给浏览器。
 2. **启动不得修改系统状态**：不得自动重命名 `Update.exe`、不得自动覆盖客户端文件；只有用户明确点击才执行。
 3. **版本强匹配**：客户端版本与所选字典不一致时默认阻止；无法识别版本必须二次确认。
-4. **两个目标文件必须事务处理**：备份 → 暂存 → 替换 → 校验 → 失败回滚；不得出现半中文状态。
+4. **全部适用的目标文件必须事务处理**：备份 → 暂存 → 替换 → 校验 → 失败回滚；不得出现半中文状态。
 5. **失败必须可见**：核心返回 `OperationResult`；GUI/CLI 不得丢弃 `ok=False`。
 6. **更新器操作只作用于所选安装**：禁止回退到 `%LOCALAPPDATA%` 或其他安装。
 7. **本地字典视为不可信输入**：导入需用户确认；内置字典必须按 manifest 散列校验。
@@ -65,8 +50,7 @@ CI（`.github/workflows/ci.yml`）执行：依赖安装 → 字典检查 → 隐
 
 ## 质量门禁
 
-- 提交前：`python scripts/check_self_methods.py`、`python scripts/check_consistency.py`、`python scripts/check_contrast.py`、`python scripts/check_privacy.py`、`pyright`、`ruff check .`。
-- 合并前：`python -m coverage run --source=gui -m unittest discover -s tests -v` + `coverage report --fail-under=68`、`python scripts/check_visual.py`，并构建/自检。
+- 由 CI 完成隐私、方法、版本、对比度、Pyright 和 Ruff 检查，以及字典、脚本重建、单元测试、覆盖率（至少 68%）、截图回归、EXE 构建、归档核验和无头自检。
 - 发布前：`python scripts/check_release.py --require-tag --exe <EXE>`；工作树必须干净。
 - 详细命令与用户视角检查见 `docs/quality-gates.md`。
 
@@ -103,6 +87,6 @@ CI（`.github/workflows/ci.yml`）执行：依赖安装 → 字典检查 → 隐
 ## 已知限制
 
 - `app.asar` 单包便携版不支持。
-- 3.6.8 / 3.6.9 / 3.6.11 / 3.7.0 未内置，需导入。
+- 仓库尚未收录 3.6.8 和 3.6.9。EXE 默认内置 4.0.1 与 4.0.0，其他版本按需导入。
 - 真实 GitHub Desktop 的启动/登录/推拉验证不能由单元测试替代。
 - 高对比度时使用系统调色板；界面保持中性实体表面。

@@ -4,8 +4,9 @@
 
 ## 汉化内容
 
-- **743859910 / GitHub_Desktop_Simplified_Chinese**：MIT License，版权归 © 2008–2026 743859910（我只是你的过客工作室）。3.5.0–3.6.7 的整文件汉化来自该仓库；3.6.10 的译文规则以其 3.6.7 词典为基础再适配。
-- **GitHub Desktop（desktop/desktop）**：MIT License。汉化文件是对官方 `main.js` / `renderer.js` 的修改版本；官方许可文本保留在 [licenses/github-desktop-LICENSE](licenses/github-desktop-LICENSE) 与 `dictionaries/3.6.10/LICENSE.github-desktop`。
+- **[heylumen/github-desktop-zh](https://github.com/heylumen/github-desktop-zh)** 采用 MIT 许可。原作者 © 2026 heylumen 的版权声明保留于 [LICENSE](LICENSE)。
+- **743859910 / GitHub_Desktop_Simplified_Chinese** 采用 MIT 许可，版权归 © 2008–2026 743859910（我只是你的过客工作室）。3.5.0–3.6.7 的整文件汉化来自该仓库。3.6.10 的译文以其 3.6.7 词典为基础，后续 6 个正式版沿用并修订其中的中文词条。
+- **GitHub Desktop（desktop/desktop）** 采用 MIT 许可。[3.6.10 至 4.0.1 的 7 个正式版](docs/releases-3.6.10-4.0.1.md)分别适配同版本官方脚本，包括 `main.js`、`renderer.js` 及部分版本的 `crash.js`、`429.js`。官方许可文本保留在 [licenses/github-desktop-LICENSE](licenses/github-desktop-LICENSE) 与各适配版字典目录的 `LICENSE.github-desktop`。
 - 各 JavaScript 包附带的第三方许可见对应目录的 `*.LICENSE.txt`。
 
 ## 运行时与构建依赖
@@ -17,7 +18,7 @@
 | PyInstaller | 6.22.2 | GPL-2.0-or-later，附 bootloader 例外 | 仅构建期使用 |
 | pyinstaller-hooks-contrib | 2026.7 | Apache-2.0 / GPL 组合（见包元数据） | 构建期 |
 | pefile / altgraph / pywin32-ctypes / packaging | 见 `gui/constraints-build.txt` | 各自许可证 | 构建期 |
-| Acorn | 8.15.0 | MIT | 仅用于 3.6.10 适配与校验，不进入 EXE |
+| Acorn | 8.15.0 | MIT | 用于字典构建与 JavaScript 语法树校验，不进入 EXE |
 
 ## 发布注意事项
 

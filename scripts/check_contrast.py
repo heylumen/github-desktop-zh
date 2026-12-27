@@ -58,6 +58,7 @@ def checks_for(qss: str, is_dark: bool):
         ("QStatusBar", "QStatusBar", surface),
         ("PageSub", "QLabel#PageSub", surface),
         ("CardSub", "QLabel#CardSub", card),
+        ("ProfileCount", "QLabel#ProfileCount", "#0f1f1c" if is_dark else "#f9fafb"),
         ("TipText", "QLabel#TipText", surface),
         ("Ghost", "QPushButton#Ghost", surface),
         ("BadgeNeutral", "QLabel#BadgeNeutral", neutral_bg),

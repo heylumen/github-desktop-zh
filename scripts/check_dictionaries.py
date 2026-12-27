@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,7 +18,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 DICTIONARIES = ROOT / "dictionaries"
-TARGETS = ("main.js", "renderer.js")
 
 
 def main(argv=None):
@@ -25,23 +26,25 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     manifest = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "build_dictionary_manifest.py"), "--check"],
+        [sys.executable, "-X", "utf8", str(ROOT / "scripts" / "build_dictionary_manifest.py"), "--check"],
         capture_output=True, text=True, encoding="utf-8")
     print(manifest.stdout.strip())
     if manifest.returncode:
         print(manifest.stderr.strip(), file=sys.stderr)
         return 1
 
-    versions = []
-    for directory in sorted(DICTIONARIES.iterdir()):
-        if directory.is_dir() and all((directory / t).is_file() for t in TARGETS):
-            versions.append(directory)
+    # 顶层 targets 只指定两个必需脚本，各版本的 files 还包含该版本的可选脚本。
+    versions = json.loads((DICTIONARIES / "manifest.json").read_text(encoding="utf-8"))["versions"]
 
     node = shutil.which(args.node) if args.node else None
+    if not node and os.environ.get("GDF_REQUIRE_NODE") == "1":
+        print("[错误] 未找到 Node，无法进行必需的 JavaScript 语法检查", file=sys.stderr)
+        return 1
     failures = []
     checked = 0
-    for directory in versions:
-        for target in TARGETS:
+    for version, entry in versions.items():
+        directory = DICTIONARIES / version
+        for target in entry["files"]:
             path = directory / target
             if not path.is_file() or path.stat().st_size == 0:
                 failures.append(f"{directory.name}/{target}: 缺失或为空")

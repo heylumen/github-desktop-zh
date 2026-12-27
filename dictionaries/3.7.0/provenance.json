@@ -1,0 +1,53 @@
+{
+  "version": "3.7.0",
+  "platform": "win32-x64",
+  "package_url": "https://github.com/desktop/desktop/releases/download/release-3.7.0/GitHubDesktop-3.7.0-x64-full.nupkg",
+  "checksums_url": "https://github.com/desktop/desktop/releases/download/release-3.7.0/GitHub.Desktop-3.7.0-checksums.txt",
+  "package_sha256": "fc28d36a804219b387655a893ecd7559f1d2f2a8483df242effec318ad1698dc",
+  "translation_rules": "translations/3.7.0.zh",
+  "translation_rules_sha256": "2cc93e255c2ed26bb40eb0847b8d810bc0b62a90fbb23d7751e1ba45f979112f",
+  "files": {
+    "main.js": {
+      "original_sha256": "ae4dd2496f252800ec602b72e33ca833b22e3a0c4b11004e7c345e7a7e72c69b",
+      "translated_sha256": "7313e07d79bcc3a58c4a515ac18ebc8d9d10236fe1717c1aca01f40de6bc7f26",
+      "matched_rules": 130,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "main.js",
+        "changedLiterals": 128,
+        "changedTemplateParts": 7,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "848ef992fe61984c2a4e3869bb4650f58bf6fa4b6cb9aaeb132b5021fdae3e31"
+      }
+    },
+    "renderer.js": {
+      "original_sha256": "2205b9ef6abb65e8dfdae4fbefcf943bc8e9f0d07f3979a4b602444e9f31a754",
+      "translated_sha256": "4cfb83a672b5f0aec303d8cd3794373914d29d2215a639b88f30f874b76da355",
+      "matched_rules": 2573,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "renderer.js",
+        "changedLiterals": 2554,
+        "changedTemplateParts": 569,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "89fdc284f3688d0812219b1f638177b9b1fe11df4cac29f1e8c59df33a9547e0"
+      }
+    },
+    "crash.js": {
+      "original_sha256": "bbe9f3f7fbbaa88f777148e1f55b64c8882ca01c62bf16f1cd8aaafea188f852",
+      "translated_sha256": "c534067a2c8f8bdf44ae9dbc755bfc9ad41c69193156df86d487a275d96900ea",
+      "matched_rules": 8,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "crash.js",
+        "changedLiterals": 10,
+        "changedTemplateParts": 0,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "3ea5170f7b03583ac40d898a61b173232a401f6705c6fa8b248c812c2ce97374"
+      }
+    }
+  }
+}

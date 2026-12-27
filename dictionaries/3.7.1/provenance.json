@@ -1,0 +1,67 @@
+{
+  "version": "3.7.1",
+  "platform": "win32-x64",
+  "package_url": "https://github.com/desktop/desktop/releases/download/release-3.7.1/GitHubDesktop-3.7.1-x64-full.nupkg",
+  "checksums_url": "https://github.com/desktop/desktop/releases/download/release-3.7.1/GitHub.Desktop-3.7.1-checksums.txt",
+  "package_sha256": "5efba3020f8866df9acda3cca6386914d9a970c72ad063a794836e6ed89c251a",
+  "translation_rules": "translations/3.7.1.zh",
+  "translation_rules_sha256": "fca815ed61eda00ab7d29b19a12fb12b6d59db5d383a1eb0d126a2d5059d63c8",
+  "files": {
+    "main.js": {
+      "original_sha256": "bff4c1411f23ca390674328ceebbb85d4fbbe5c65c54cb1b6e1c12fa9e0c47fd",
+      "translated_sha256": "c3c6965b9ee81e667ad37ffcb7bcedd08f1fc656a4a78064d9a519341562ff6b",
+      "matched_rules": 130,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "main.js",
+        "changedLiterals": 128,
+        "changedTemplateParts": 7,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "bcff262f629966ccfc6ee7ba206e87e23eadbe2c65b8a57f45fe39afbfe9c692"
+      }
+    },
+    "renderer.js": {
+      "original_sha256": "140f3cc85468adfbb0ad398ba2295a94f9ff5c0f68dc61de81371bdc7f248407",
+      "translated_sha256": "17cc2c3cf0792428f588f73e7cbd2377127b6b94381e10b2ee7d175c8ebbe38a",
+      "matched_rules": 2559,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "renderer.js",
+        "changedLiterals": 2548,
+        "changedTemplateParts": 550,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "2d1ed19d9378a30ef2d3ec0fc2a46b7e64bc963503bfa2a51ca44c3fd4193866"
+      }
+    },
+    "crash.js": {
+      "original_sha256": "e853ceac0f473af8ef6cfc2429504afea067541677f9d8d09c3a5d95d512dbb6",
+      "translated_sha256": "ed34a5a5c65aea3a128265070cbba2884a78e1204d8a98d84841519fe561d793",
+      "matched_rules": 8,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "crash.js",
+        "changedLiterals": 10,
+        "changedTemplateParts": 0,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "3ea5170f7b03583ac40d898a61b173232a401f6705c6fa8b248c812c2ce97374"
+      }
+    },
+    "429.js": {
+      "original_sha256": "6fc4ab49e384aec30a73cd77e8d9b3bde7786958bdea8ffc7220ea189ab5d341",
+      "translated_sha256": "e7cb924a51286d6a4bf00c205f88aecce8c6f09bd438ca83dbc92f94cb2e34d7",
+      "matched_rules": 14,
+      "unmatched_rules": 0,
+      "validation": {
+        "file": "429.js",
+        "changedLiterals": 2,
+        "changedTemplateParts": 20,
+        "structureUnchanged": true,
+        "protectedConstantsUnchanged": true,
+        "reviewedSitesSha256": "561149e3df1d60685cb07cac44030cd6676134a75f6895154a5de9d11295126d"
+      }
+    }
+  }
+}

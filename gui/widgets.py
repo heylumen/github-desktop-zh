@@ -9,17 +9,17 @@ from PySide6.QtWidgets import QAbstractButton, QComboBox, QHBoxLayout, QLabel, Q
 def nav_icon(kind: str, color: str, size: int = 18) -> QIcon:
     """按主题稿绘制线性导航图标（24 单位坐标系、描边 2、圆角端点）。"""
     pm = QPixmap(size, size)
-    pm.fill(Qt.transparent)
+    pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     s = size / 24.0
     p.scale(s, s)
     pen = QPen(QColor(color))
     pen.setWidthF(2.0)
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
+    p.setBrush(Qt.BrushStyle.NoBrush)
     if kind == "hanhua":        # 圆 + 对勾
         p.drawEllipse(QPointF(12, 12), 10, 10)
         path = QPainterPath(QPointF(8.5, 12.5))
@@ -72,13 +72,13 @@ class ComboBox(QComboBox):
     def paintEvent(self, event):
         super().paintEvent(event)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         color = QColor("#9ca3af" if self._dark else "#6b7280")
         if not self.isEnabled():
             color.setAlpha(110)
         pen = QPen(color, 1.6)
-        pen.setCapStyle(Qt.RoundCap)
-        pen.setJoinStyle(Qt.RoundJoin)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
         x = self.width() - 15.0
         y = self.height() / 2.0
@@ -103,22 +103,22 @@ class Switch(QAbstractButton):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         # 保持键盘可达：视觉焦点由 paintEvent 自绘，不使用 Qt 默认虚线框
-        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedSize(self.W, self.H)
-        self.setAttribute(Qt.WA_Hover, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setAccessibleName("禁止 GitHub Desktop 自动更新")
         self.setAccessibleDescription("按空格键切换")
         self._dark = False
         self._t = 0.0                            # 0=关，1=开（动画进度）
         self._anim = QPropertyAnimation(self, b"knob", self)
         self._anim.setDuration(140)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.toggled.connect(self._on_toggled)
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+        if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.isEnabled():
                 self.toggle()
             event.accept()
@@ -167,7 +167,7 @@ class Switch(QAbstractButton):
 
     def paintEvent(self, _e):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         rad = r.height() / 2.0
 
@@ -187,7 +187,7 @@ class Switch(QAbstractButton):
         elif self.underMouse():
             bg = bg.lighter(112) if self._dark else bg.darker(108)
 
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(bg)
         p.drawRoundedRect(r, rad, rad)
 
@@ -205,7 +205,7 @@ class Switch(QAbstractButton):
             pen = QPen(focus)
             pen.setWidthF(1.5)
             p.setPen(pen)
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(r.adjusted(1.0, 1.0, -1.0, -1.0), rad, rad)
         p.end()
 
@@ -215,17 +215,17 @@ class Switch(QAbstractButton):
 def window_control_icon(kind: str, color: str, size: int = 20) -> QIcon:
     """绘制最小化/最大化/还原/关闭图标（20 单位坐标，细线）。"""
     pm = QPixmap(size, size)
-    pm.fill(Qt.transparent)
+    pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     s = size / 20.0
     p.scale(s, s)
     pen = QPen(QColor(color))
     pen.setWidthF(1.6)
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
+    p.setBrush(Qt.BrushStyle.NoBrush)
     if kind == "min":
         p.drawLine(QPointF(5, 10), QPointF(15, 10))
     elif kind == "max":
@@ -250,8 +250,8 @@ class WindowButton(QPushButton):
         self.setFixedSize(46, 32)
         self.setIconSize(QSize(12, 12))
         self.setFlat(True)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._update_accessible()
         self._apply_icon()
 
@@ -308,16 +308,16 @@ class TitleBar(QWidget):
         icon = QLabel()
         icon.setPixmap(window.windowIcon().pixmap(16, 16))
         icon.setFixedSize(16, 16)
-        icon.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(icon)
 
         title_label = QLabel(title)
         title_label.setObjectName("TitleBarTitle")
-        title_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(title_label)
         version_label = QLabel(f"v{version}")
         version_label.setObjectName("TitleBarVersion")
-        version_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        version_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(version_label)
         row.addStretch(1)
 
@@ -347,7 +347,7 @@ class TitleBar(QWidget):
         self.sync_state()
 
     def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._press_global = None
             self.toggle_maximized()
             event.accept()
@@ -355,13 +355,13 @@ class TitleBar(QWidget):
         super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event):
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return super().mousePressEvent(event)
         self._press_global = event.globalPosition()
         event.accept()
 
     def mouseMoveEvent(self, event):
-        if not (event.buttons() & Qt.LeftButton) or self._press_global is None:
+        if not (event.buttons() & Qt.MouseButton.LeftButton) or self._press_global is None:
             return super().mouseMoveEvent(event)
         delta = event.globalPosition() - self._press_global
         if abs(delta.x()) < 4 and abs(delta.y()) < 4:
@@ -386,26 +386,26 @@ class ResizeHandle(QWidget):
         self._window = window
         self._edges = edges
         self.setObjectName("ResizeHandle")
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setCursor(self._cursor_for(edges))
 
     @staticmethod
     def _cursor_for(edges):
-        left = bool(edges & Qt.LeftEdge)
-        right = bool(edges & Qt.RightEdge)
-        top = bool(edges & Qt.TopEdge)
-        bottom = bool(edges & Qt.BottomEdge)
+        left = bool(edges & Qt.Edge.LeftEdge)
+        right = bool(edges & Qt.Edge.RightEdge)
+        top = bool(edges & Qt.Edge.TopEdge)
+        bottom = bool(edges & Qt.Edge.BottomEdge)
         if (left and top) or (right and bottom):
-            return Qt.SizeFDiagCursor
+            return Qt.CursorShape.SizeFDiagCursor
         if (right and top) or (left and bottom):
-            return Qt.SizeBDiagCursor
+            return Qt.CursorShape.SizeBDiagCursor
         if left or right:
-            return Qt.SizeHorCursor
-        return Qt.SizeVerCursor
+            return Qt.CursorShape.SizeHorCursor
+        return Qt.CursorShape.SizeVerCursor
 
     def mousePressEvent(self, event):
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.MouseButton.LeftButton:
             return super().mousePressEvent(event)
         handle = self._window.windowHandle()
         if handle is None:

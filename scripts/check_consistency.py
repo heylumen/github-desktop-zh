@@ -130,7 +130,7 @@ def main(argv=None) -> int:
         fail(f"verify_archive 内置列表 {verify_archive.expected_versions()!r}，期望 {expected!r}")
 
     for relative in ("scripts/build_release.py", "scripts/verify_archive.py",
-                     "github-desktop-zh-1.0.3.spec"):
+                     f"github-desktop-zh-{APP_VERSION}.spec"):
         check_no_hardcoded_limit(relative)
 
     app_text = (ROOT / "gui" / "app.py").read_text(encoding="utf-8")

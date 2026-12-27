@@ -3,8 +3,8 @@
 """
 app.py — GitHub Desktop 汉化工具（Windows 版 GUI，PySide6 / Qt6）
 =====================================================================
-- 仅支持 Windows 10 / 11；仓库收录 3.5.0–3.6.7、3.6.10，EXE 默认打包最新 2 版。
-- 旧版采用上游 MIT 整文件补丁；3.6.10 为官方同版本底包的中文字符串适配，纯离线、不联网。
+- 仅支持 Windows 10 / 11；仓库收录 3.5.0–3.6.7、3.6.10 至 4.0.1 的正式版，EXE 默认打包最新 2 版。
+- 旧版采用上游 MIT 整文件补丁；从 3.6.10 开始按各版官方脚本适配。仅贡献者目录使用 GitHub 公开接口。
 - 设计系统：明暗主题自动跟随 Windows；不透明中性表面 + 单一墨绿强调色；
   高对比度交还系统调色板。详细规范见仓库根 DESIGN.md。
 
@@ -28,14 +28,16 @@ from PySide6.QtWidgets import (
 import copilot_config
 import diagnostics
 import zhcore
+from contributor_panel import ContributorPanel
+from contributors import PROJECT_URL
 from product_meta import BUNDLED_DICTIONARY_LIMIT
 from theme import QSS_DARK, QSS_LIGHT, high_contrast_enabled
 from widgets import ComboBox, ResizeHandle, Switch, TitleBar, nav_icon as _nav_icon
 
 APP_TITLE = "GitHub Desktop 汉化工具"
 # 打包归档校验读取该常量；必须与 product_meta.APP_VERSION 一致（check_consistency）。
-APP_VERSION = "1.0.3"
-PROJECT_URL = "https://github.com/heylumen/github-desktop-zh"
+APP_VERSION = "1.0.4"
+UPSTREAM_URL = "https://github.com/heylumen/github-desktop-zh"
 DICT_URL = "https://github.com/743859910/GitHub_Desktop_Simplified_Chinese"
 SETTINGS_ORG = "github-desktop-zh"
 SETTINGS_APP = "app"
@@ -108,8 +110,9 @@ NAV_ITEMS = [
 
 
 class App(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, load_contributors: bool = True):
         super().__init__()
+        self._load_contributors = load_contributors
         self.setWindowTitle(APP_TITLE)
         # 窗口图标：onefile 运行时从 sys._MEIPASS 加载，开发态从脚本目录加载
         _icon_base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -118,7 +121,7 @@ class App(QMainWindow):
         self.setMinimumSize(820, 540)
         self.setAcceptDrops(True)
         # 无边框窗口 + 自定义标题栏
-        self.setWindowFlag(Qt.FramelessWindowHint, True)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self._busy = False
         self._worker = None
         self._last_result = None
@@ -181,7 +184,7 @@ class App(QMainWindow):
 
     def _refresh_stylesheet(self) -> None:
         app = QApplication.instance()
-        if app is None:
+        if not isinstance(app, QApplication):
             return
         # 高对比度时必须交还给系统调色板，不能继续套自定义主题。
         if high_contrast_enabled():
@@ -252,7 +255,7 @@ class App(QMainWindow):
             b.setChecked(i == 0)
             b.setIconSize(QSize(18, 18))
             b.setProperty("nav_kind", kind)
-            b.setFocusPolicy(Qt.StrongFocus)
+            b.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             b.setAccessibleName(name)
             b.clicked.connect(lambda _checked=False, n=name: self._switch_page(n))
             self._nav_group.addButton(b)
@@ -282,11 +285,11 @@ class App(QMainWindow):
     def _create_resize_handles(self):
         self._resize_handles = []
         for edges in (
-            Qt.LeftEdge | Qt.TopEdge,
-            Qt.RightEdge | Qt.TopEdge,
-            Qt.LeftEdge | Qt.BottomEdge,
-            Qt.RightEdge | Qt.BottomEdge,
-            Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
+            Qt.Edge.LeftEdge | Qt.Edge.TopEdge,
+            Qt.Edge.RightEdge | Qt.Edge.TopEdge,
+            Qt.Edge.LeftEdge | Qt.Edge.BottomEdge,
+            Qt.Edge.RightEdge | Qt.Edge.BottomEdge,
+            Qt.Edge.LeftEdge, Qt.Edge.RightEdge, Qt.Edge.TopEdge, Qt.Edge.BottomEdge,
         ):
             handle = ResizeHandle(self, edges)
             handle.show()
@@ -305,10 +308,10 @@ class App(QMainWindow):
                 handle.hide()
                 continue
             edges = handle._edges
-            left = bool(edges & Qt.LeftEdge)
-            right = bool(edges & Qt.RightEdge)
-            top = bool(edges & Qt.TopEdge)
-            bottom = bool(edges & Qt.BottomEdge)
+            left = bool(edges & Qt.Edge.LeftEdge)
+            right = bool(edges & Qt.Edge.RightEdge)
+            top = bool(edges & Qt.Edge.TopEdge)
+            bottom = bool(edges & Qt.Edge.BottomEdge)
             if left and top:
                 rect = (0, 0, corner, corner)
             elif right and top:
@@ -335,8 +338,8 @@ class App(QMainWindow):
 
     def changeEvent(self, event):
         super().changeEvent(event)
-        if event.type() in (QEvent.WindowStateChange, QEvent.ThemeChange):
-            if event.type() == QEvent.WindowStateChange and hasattr(self, "_titlebar"):
+        if event.type() in (QEvent.Type.WindowStateChange, QEvent.Type.ThemeChange):
+            if event.type() == QEvent.Type.WindowStateChange and hasattr(self, "_titlebar"):
                 self._titlebar.sync_state()
             QTimer.singleShot(0, self._layout_resize_handles)
 
@@ -350,8 +353,8 @@ class App(QMainWindow):
         sa = QScrollArea()
         sa.setObjectName("PageScroll")
         sa.setWidgetResizable(True)
-        sa.setFrameShape(QFrame.NoFrame)
-        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sa.setFrameShape(QFrame.Shape.NoFrame)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         sa.setWidget(page)
         return sa
 
@@ -361,8 +364,13 @@ class App(QMainWindow):
             b.style().unpolish(b)
             b.style().polish(b)
         self._retint_nav_icons()
+        entering = self._stack.currentWidget() != self._pages[name]
         self._stack.setCurrentWidget(self._pages[name])
-        if name == "字典":
+        if name == "关于" and entering:
+            self._about_versions.setText(f"可用 {len(zhcore.list_versions())} 个版本")
+            if self._load_contributors:
+                self.contributors.reload()
+        elif name == "字典":
             self._refresh_dict_page()
         elif name == "Copilot 提示词" and not self._copilot_has_changes():
             self._load_copilot_prompt()
@@ -379,7 +387,7 @@ class App(QMainWindow):
             "BadgeNeutral", f"可用 {len(zhcore.list_versions())} 个版本")
         outer.addLayout(self._make_page_header(
             title="汉化 GitHub Desktop",
-            sub="支持官方安装与便携/绿色版；按客户端版本匹配后整文件替换。",
+            sub="支持 Windows 官方安装版和便携版。",
             right_widget=self._home_count_badge,
         ))
 
@@ -388,7 +396,7 @@ class App(QMainWindow):
         self._path_pill.setObjectName("BadgeNeutral")
         c1 = self._make_card(
             "GitHub Desktop 安装",
-            "可选择客户端根目录或 resources/app；也支持把客户端 EXE/文件夹拖到此窗口",
+            "可选择安装目录，也可将 GitHubDesktop.exe 或文件夹拖到窗口中。",
             right_widget=self._path_pill)
         row1 = QHBoxLayout()
         row1.setSpacing(8)
@@ -398,6 +406,7 @@ class App(QMainWindow):
         self.path_var.setMinimumHeight(36)
         self.path_var.setAccessibleName("GitHub Desktop 安装路径")
         self.path_var.editingFinished.connect(self._on_path_edited)
+        self.path_var.textEdited.connect(self._on_path_input)
         row1.addWidget(self.path_var, 1)
         self.btn_browse = self._make_btn("浏览", "Secondary", self._browse)
         self.btn_detect = self._make_btn("自动检测", "Secondary", self._refresh_path)
@@ -407,7 +416,7 @@ class App(QMainWindow):
         outer.addWidget(c1.frame)
 
         # Card 2 — 汉化版本
-        c2 = self._make_card("汉化版本", "按客户端 package.json / app-X.Y.Z 自动匹配")
+        c2 = self._make_card("汉化版本", "自动匹配所选客户端的版本")
         row2 = QHBoxLayout()
         row2.setSpacing(8)
         row2.addWidget(QLabel("选择版本："))
@@ -435,7 +444,7 @@ class App(QMainWindow):
         outer.addWidget(c2.frame)
 
         # Card 3 — 操作
-        c3 = self._make_card("应用汉化", "版本不一致会阻止写入；两个文件一起成功才视为完成")
+        c3 = self._make_card("应用汉化", "版本匹配后备份并替换脚本，写入失败时回滚")
         op_row = QHBoxLayout()
         op_row.setSpacing(8)
         op_row.addStretch(1)
@@ -462,7 +471,7 @@ class App(QMainWindow):
         self.sw_disable_update.toggled.connect(self._on_toggle_disable_update)
         lbl_u = QLabel("禁止 GitHub Desktop 自动更新")
         row_u.addWidget(self.sw_disable_update)
-        row_u.addWidget(lbl_u, 0, Qt.AlignVCenter)
+        row_u.addWidget(lbl_u, 0, Qt.AlignmentFlag.AlignVCenter)
         row_u.addStretch(1)
         cu.body.addLayout(row_u)
         outer.addWidget(cu.frame)
@@ -539,7 +548,7 @@ class App(QMainWindow):
             tag = "（本地）" if source == "本地" else ""
             item = QListWidgetItem(f"GitHub Desktop {version}  {tag}")
             font = item.font()
-            font.setWeight(QFont.DemiBold)
+            font.setWeight(QFont.Weight.DemiBold)
             item.setFont(font)
             item.setToolTip(str((zhcore.dictionary_source(version) or {}).get("path", "")))
             self.dict_list.addItem(item)
@@ -574,8 +583,8 @@ class App(QMainWindow):
             f"将导入版本 {version} 到本地字典目录。\n\n"
             "导入的 main.js / renderer.js 会在应用汉化时写入 GitHub Desktop 并被其执行。\n"
             "请确认文件来自可信来源。\n\n是否继续？",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if confirm != QMessageBox.Yes:
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if confirm != QMessageBox.StandardButton.Yes:
             return
         self.dict_check_list.clear()
         result = zhcore.import_local_dictionary(
@@ -640,7 +649,7 @@ class App(QMainWindow):
         self.copilot_status = QLabel()
         self.copilot_status.setObjectName("CardSub")
         self.copilot_status.setWordWrap(True)
-        self.copilot_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.copilot_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         prompt_card.body.addWidget(self.copilot_status)
         outer.addWidget(prompt_card.frame, 1)
 
@@ -716,8 +725,8 @@ class App(QMainWindow):
         if self._copilot_has_changes():
             result = QMessageBox.question(
                 self, "重新读取提示词", "编辑区有未保存的更改。重新读取将丢弃这些更改，是否继续？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if result != QMessageBox.Yes:
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            if result != QMessageBox.StandardButton.Yes:
                 return
         self._load_copilot_prompt()
 
@@ -757,60 +766,39 @@ class App(QMainWindow):
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.setContentsMargins(24, 16, 24, 16)
-        outer.setSpacing(8)
-
+        outer.setSpacing(10)
         outer.addLayout(self._make_page_header(
-            title="GitHub Desktop 汉化工具",
-        ))
+            title=APP_TITLE, sub="适用于 Windows 10 和 11，支持官方安装版和便携版。",
+            right_widget=self._make_badge("BadgeNeutral", f"v{APP_VERSION}")))
 
-        versions = zhcore.list_versions()
-        builtin = [v for v in versions
-                   if (zhcore.dictionary_source(v) or {}).get("source") == "内置"]
-        preview = "、".join(versions[:4])
-        if len(versions) > 4:
-            preview += f" 等 {len(versions)} 个"
-        scope = "当前 EXE" if getattr(sys, "frozen", False) else "当前源码"
-        c1 = self._make_card(
-            f"{APP_TITLE}  v{APP_VERSION}",
-            right_widget=self._make_badge("BadgeNeutral", f"内置 {len(builtin)} 版"))
+        self._about_versions = self._make_badge("BadgeNeutral", "")
+        card = self._make_card("主要能力", right_widget=self._about_versions)
         body = QLabel(
-            "本工具用于把 GitHub Desktop 的 Windows 界面文本替换为中文，"
-            "支持官方安装版、便携版/绿色版和自定义汉化包导入。\n\n"
-            "主要能力：\n"
-            "· 自动识别客户端路径，读取 package.json 或 app-X.Y.Z 推断版本；\n"
-            "· 版本不匹配时阻止写入；两个目标文件按备份、临时文件、替换、校验、失败回滚处理；\n"
-            "· 支持还原英文原版、导入本地字典、检查内置字典完整性；\n"
-            "· 可选禁用 GitHub Desktop 自动更新，操作仅作用于所选安装，且会同时阻断安全更新；\n"
-            "· 可编辑当前用户的 Copilot 全局提交说明提示词。\n\n"
-            "来源说明：3.5.0–3.6.7 采用 743859910 提供的 MIT 整文件汉化补丁；"
-            "3.6.10 在官方同版本底包上移植中文字符串，保留当前版本逻辑。\n\n"
-            f"版本范围：{scope}可用 {len(versions)} 个汉化版本（{preview}）；"
-            f"EXE 内置最新 {BUNDLED_DICTIONARY_LIMIT} 版。\n"
-            "支持 3.5.0–3.6.7、3.6.10；3.6.8、3.6.9、3.6.11、3.7.0 未内置，"
-            "可在「字典」页导入；版本不一致会阻止写入，导入的本地字典会标记为未验证来源。\n\n"
-            "工具默认不发起网络请求，日志仅写入本机；仅支持 Windows 10/11。\n"
-            "本工具基于 MIT 许可开源，与 GitHub, Inc. / Microsoft 无任何关联。")
+            "自动匹配汉化版本，备份并替换界面文本，支持还原英文、导入字典和编辑 Copilot 全局提交提示词。\n"
+            f"EXE 内置最新 {BUNDLED_DICTIONARY_LIMIT} 版。其他版本可从「字典」页导入，版本不匹配时会停止写入。")
         body.setObjectName("CardSub")
         body.setWordWrap(True)
-        c1.body.addWidget(body)
-        outer.addWidget(c1.frame)
+        card.body.addWidget(body)
+        outer.addWidget(card.frame)
 
-        c2 = self._make_card("致谢与许可")
+        self.contributors = ContributorPanel()
+        outer.addWidget(self.contributors)
+
+        credits = self._make_card("致谢与许可")
         thanks = QLabel(
-            "汉化内容 © 2008–2026 我只是你的过客工作室，MIT License。\n"
-            "本工具 © 2026 Heylumen，MIT License。")
+            "来源说明：3.5.0–3.6.7 采用 743859910 的 MIT 汉化补丁，3.6.10 起按官方同版本脚本适配。\n"
+            "汉化内容 © 2008–2026 我只是你的过客工作室。原工具 © 2026 Heylumen。均采用 MIT 许可。\n"
+            "本项目与 GitHub 和 Microsoft 无关联。仅贡献者名单和头像需要联网，诊断日志保存在本机。")
         thanks.setObjectName("CardSub")
         thanks.setWordWrap(True)
-        c2.body.addWidget(thanks)
-        op = QHBoxLayout()
-        op.setSpacing(8)
-        op.addWidget(self._make_btn("字典主页", "Secondary",
-                                    lambda: webbrowser.open(DICT_URL)))
-        op.addWidget(self._make_btn("项目主页", "Secondary",
-                                    lambda: webbrowser.open(PROJECT_URL)))
-        op.addStretch(1)
-        c2.body.addLayout(op)
-        outer.addWidget(c2.frame)
+        credits.body.addWidget(thanks)
+        links = QHBoxLayout()
+        links.setSpacing(8)
+        for text, url in (("项目主页", PROJECT_URL), ("上游项目", UPSTREAM_URL), ("字典主页", DICT_URL)):
+            links.addWidget(self._make_btn(text, "Secondary", lambda _checked=False, link=url: webbrowser.open(link)))
+        links.addStretch(1)
+        credits.body.addLayout(links)
+        outer.addWidget(credits.frame)
         outer.addStretch(1)
         return page
 
@@ -822,13 +810,13 @@ class App(QMainWindow):
             self.body = body
 
     def _make_card(self, title: str, sub: str = "",
-                   right_widget: QWidget = None) -> "_Card":
+                   right_widget: QWidget | None = None) -> "_Card":
         """卡片骨架：左侧标题/副标题，右侧可挂状态徽标（与页头徽标同一视觉语言）。"""
         f = QFrame()
         f.setObjectName("Card")
         # 垂直方向只允许放大、不允许压缩：窗口变小时应出现滚动条，
-        # 而不是把卡片内部控件挤变形（QSizePolicy.Minimum = 仅 GrowFlag）
-        f.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        # 而不是把卡片内部控件挤变形（QSizePolicy.Policy.Minimum = 仅 GrowFlag）
+        f.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         v = QVBoxLayout(f)
         v.setContentsMargins(20, 16, 20, 16)
         v.setSpacing(10)
@@ -847,12 +835,12 @@ class App(QMainWindow):
         head.addLayout(left, 1)
         if right_widget is not None:
             # 顶部右对齐：使各卡片的状态徽标与卡片标题始终在同一水平线上
-            head.addWidget(right_widget, 0, Qt.AlignTop | Qt.AlignRight)
+            head.addWidget(right_widget, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         v.addLayout(head)
         return self._Card(f, v)
 
     def _make_page_header(self, title: str, sub: str = "",
-                          right_widget: QWidget = None) -> QHBoxLayout:
+                          right_widget: QWidget | None = None) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(12)
         left = QVBoxLayout()
@@ -867,7 +855,7 @@ class App(QMainWindow):
             left.addWidget(s)
         row.addLayout(left, 1)
         if right_widget is not None:
-            row.addWidget(right_widget, 0, Qt.AlignVCenter | Qt.AlignRight)
+            row.addWidget(right_widget, 0, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
         return row
 
     def _make_badge(self, obj_name: str, text: str) -> QLabel:
@@ -878,21 +866,21 @@ class App(QMainWindow):
     def _make_tip(self, text: str) -> QFrame:
         box = QFrame()
         box.setObjectName("TipBox")
-        box.setFrameShape(QFrame.NoFrame)
+        box.setFrameShape(QFrame.Shape.NoFrame)
         v = QVBoxLayout(box)
         v.setContentsMargins(12, 8, 12, 8)
         v.setSpacing(0)
         t = QLabel(text)
         t.setObjectName("TipText")
         t.setWordWrap(True)
-        t.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        t.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(t)
         return box
 
     def _make_btn(self, text: str, variant: str, slot) -> QPushButton:
         b = QPushButton(text)
         b.setObjectName(variant)
-        b.setCursor(Qt.PointingHandCursor)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setMinimumHeight(36)
         b.clicked.connect(slot)
         return b
@@ -906,8 +894,8 @@ class App(QMainWindow):
         lw = QListWidget()
         lw.setMinimumHeight(min_height)
         lw.setWordWrap(True)
-        lw.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lw.setTextElideMode(Qt.ElideNone)
+        lw.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lw.setTextElideMode(Qt.TextElideMode.ElideNone)
         return lw
 
     # ---------------------------------------------------------------- 日志
@@ -934,7 +922,17 @@ class App(QMainWindow):
             color = warn_c
         elif level == "success":
             color = ok_c
-        item = QListWidgetItem("● " + text)
+        # GUI 统一使用一枚圆点，避免与命令行的状态符号重复或出现缺字。
+        display = text.strip()
+        if display.startswith("==") and display.endswith("=="):
+            display = display.strip("= ")
+        if display.startswith(("✓ ", "· ")):
+            display = display[2:]
+        elif display.startswith("⚠ "):
+            display = "注意　" + display[2:]
+        elif display.startswith("✗ "):
+            display = display[2:] if display.startswith("✗ [") else "错误　" + display[2:]
+        item = QListWidgetItem("●  " + display)
         item.setForeground(QColor(color))
         target.addItem(item)
         target.scrollToBottom()
@@ -1042,11 +1040,16 @@ class App(QMainWindow):
         if directory:
             self._apply_selected_path(directory, auto=False)
 
+    def _on_path_input(self, _text: str) -> None:
+        """输入时按新路径匹配，失焦或按回车后再归一并记住有效安装。"""
+        self._sync_version_to_path()
+        self._refresh_update_pill()
+
     def _on_path_edited(self):
         text = self.path_var.text().strip()
         if not text:
             self._set_path_pill("待检测", "BadgeNeutral")
-            self._version_hint.setText("请选择客户端目录")
+            self._sync_version_to_path()
             self._refresh_update_pill()
             return
         self._apply_selected_path(text, auto=False)
@@ -1104,15 +1107,15 @@ class App(QMainWindow):
 
     def _refresh_update_pill(self) -> None:
         """只读取状态，绝不在启动或刷新时自动修改 Update.exe。"""
-        appdir = self.path_var.text().strip() or None
-        self._update_state_cache = zhcore.update_state(appdir)
+        appdir = self.path_var.text().strip()
+        self._update_state_cache = zhcore.update_state(appdir) if appdir else {}
         self._sync_update_ui(self._update_state_cache.get("state"))
 
     def _on_toggle_disable_update(self, checked: bool) -> None:
         """用户明确点击开关时才落地修改；失败则回滚界面。"""
         want = bool(checked)
-        appdir = self.path_var.text().strip() or zhcore.locate() or None
-        if not appdir:
+        appdir = self.path_var.text().strip()
+        if not appdir or not zhcore.install_info(appdir).available:
             self._refresh_update_pill()
             self._set_status("请先选择有效的 GitHub Desktop 安装目录")
             return
@@ -1143,7 +1146,9 @@ class App(QMainWindow):
         self._version_combo.addItems(versions)
         info = zhcore.install_info(self.path_var.text().strip())
         detected = info.version if info.available else None
-        if select and select in versions:
+        if info.version_conflict:
+            index = -1
+        elif select and select in versions:
             index = versions.index(select)
         elif detected and detected in versions:
             index = versions.index(detected)
@@ -1168,7 +1173,7 @@ class App(QMainWindow):
             self._version_combo.blockSignals(True)
             self._version_combo.setCurrentIndex(vers.index(detected))
             self._version_combo.blockSignals(False)
-        elif info.available:
+        else:
             self._version_combo.blockSignals(True)
             self._version_combo.setCurrentIndex(-1)
             self._version_combo.blockSignals(False)
@@ -1208,8 +1213,10 @@ class App(QMainWindow):
         if not hasattr(self, "_version_chip_group"):
             return
         current = self._version_combo.currentText()
+        self._version_chip_group.setExclusive(False)
         for button in self._version_chip_group.buttons():
             button.setChecked(button.text() == current)
+        self._version_chip_group.setExclusive(True)
 
     def _update_version_hint(self, vers=None):
         self._refresh_version_chip_state()
@@ -1284,16 +1291,16 @@ class App(QMainWindow):
                 "请先在版本下拉框选择一个汉化版本；若客户端版本尚未收录，"
                 "请到「字典」页点击「导入汉化包…」。")
             return
-        allow_mismatch = False
+        allow_unknown = False
         if info.version is None:
             confirm = QMessageBox.question(
                 self, "无法确认客户端版本",
                 "未能从 package.json 或 app-X.Y.Z 目录确认客户端版本。\n\n"
                 "版本不匹配可能导致 GitHub Desktop 无法启动。\n是否仍要应用汉化？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if confirm != QMessageBox.Yes:
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            if confirm != QMessageBox.StandardButton.Yes:
                 return
-            allow_mismatch = True
+            allow_unknown = True
         elif info.version != version:
             QMessageBox.critical(
                 self, "版本不匹配",
@@ -1308,8 +1315,8 @@ class App(QMainWindow):
                 f"版本 {version} 来自本地字典：\n{source.get('path')}\n\n"
                 "该目录未通过内置散列校验，其中的 JavaScript 会被 GitHub Desktop 执行。\n"
                 "请确认文件来源可信。\n\n是否继续应用？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if confirm != QMessageBox.Yes:
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            if confirm != QMessageBox.StandardButton.Yes:
                 return
 
         appdir = info.appdir
@@ -1318,7 +1325,7 @@ class App(QMainWindow):
             log(f"== 应用汉化（客户端 {info.version or '未知'} · 汉化 {version}）==")
             status("正在校验版本并写入文件…")
             return zhcore.apply_version(
-                appdir, version, allow_mismatch=allow_mismatch)
+                appdir, version, log=log, allow_unknown=allow_unknown)
 
         self._run(_task)
 
@@ -1330,17 +1337,17 @@ class App(QMainWindow):
             return
         confirm = QMessageBox.question(
             self, "还原为英文原版",
-            "将从 .bak 备份还原 main.js / renderer.js。\n"
+            "将从 .bak 备份还原本次汉化涉及的脚本。\n"
             "请确认 GitHub Desktop 已关闭。是否继续？",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if confirm != QMessageBox.Yes:
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if confirm != QMessageBox.StandardButton.Yes:
             return
         appdir = info.appdir
 
         def _task(log, status):
             log("== 还原为英文原版 ==")
             status("正在还原…")
-            return zhcore.restore(appdir)
+            return zhcore.restore(appdir, log=log)
 
         self._run(_task)
 
@@ -1372,9 +1379,9 @@ class App(QMainWindow):
             box = QMessageBox(self)
             box.setWindowTitle("提示词尚未保存")
             box.setText("Copilot 全局提示词有未保存的更改。")
-            save = box.addButton("保存并退出", QMessageBox.AcceptRole)
-            discard = box.addButton("放弃更改", QMessageBox.DestructiveRole)
-            box.addButton("取消", QMessageBox.RejectRole)
+            save = box.addButton("保存并退出", QMessageBox.ButtonRole.AcceptRole)
+            discard = box.addButton("放弃更改", QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(save)
             box.exec()
             if box.clickedButton() is save:
@@ -1392,8 +1399,8 @@ class App(QMainWindow):
                 "汉化 / 还原操作尚未完成。\n\n"
                 "强行退出可能使 GitHub Desktop 的程序文件停留在不完整状态，\n"
                 "建议等待操作结束后再关闭。\n\n确定要强行退出吗？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if r != QMessageBox.Yes:
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            if r != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
             # 给后台线程最多 3 秒完成，超时则强制终止，避免窗口卡死
@@ -1419,7 +1426,7 @@ def _run_self_test(qapp) -> int:
     os.environ.setdefault("COPILOT_HOME", os.path.join(temp, "copilot"))
     App._remember_install = lambda self, path: None
     App._last_install = lambda self: ""
-    win = App()
+    win = App(load_contributors=False)
     qapp.processEvents()
     pages = set(win._pages)
     versions = zhcore.list_versions()
@@ -1438,6 +1445,7 @@ def _run_self_test(qapp) -> int:
                                  and not win._version_combo.isHidden()),
         "about": (f"EXE 内置最新 {BUNDLED_DICTIONARY_LIMIT} 版" in about_text
                   and "来源说明" in about_text and "主要能力" in about_text),
+        "contributors": "贡献者" in about_text and win.contributors._manager is None,
         "copilot": hasattr(win, "copilot_editor"),
         "import_button": hasattr(win, "btn_import_dict"),
         "window_chrome": hasattr(win, "_titlebar") and len(win._resize_handles) == 8,

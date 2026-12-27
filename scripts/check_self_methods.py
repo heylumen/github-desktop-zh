@@ -14,7 +14,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = ("gui/app.py", "gui/widgets.py", "gui/zhcore.py", "gui/zhpaths.py",
+MODULES = ("gui/app.py", "gui/widgets.py", "gui/zhcore.py", "zhpaths.py",
+           "gui/contributors.py", "gui/contributor_panel.py",
            "gui/cli.py", "gui/copilot_config.py", "gui/diagnostics.py", "gui/theme.py")
 
 

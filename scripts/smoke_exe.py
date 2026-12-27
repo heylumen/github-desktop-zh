@@ -3,7 +3,7 @@
 """对打包后的单文件 EXE 运行无头自检。
 
 用法：
-    python scripts/smoke_exe.py gui/dist/github-desktop-zh-1.0.3.exe
+    python scripts/smoke_exe.py gui/dist/github-desktop-zh-1.0.4.exe
 """
 from __future__ import annotations
 
